@@ -671,6 +671,18 @@ test('goBack across chapters asks Dart to restore the previous chapter', async (
   assert.equal(restore.chapterIndex, 0);
 });
 
+test('goBack with no history reports that Back can leave the book', () => {
+  const reader = loadReader();
+  reader.folio.init(defaults());
+  reader.posts.length = 0;
+
+  reader.folio.goBack();
+
+  const history = reader.posts.filter((post) => post.type === 'history').at(-1);
+  assert.ok(history, 'an empty goBack must still report history');
+  assert.equal(history.canGoBack, false);
+});
+
 test('taps on an anchor without href still turn the page', async () => {
   const reader = loadReader();
   reader.scroller.clientWidth = 400;

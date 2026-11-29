@@ -697,6 +697,30 @@ void main() {
     expect(find.byType(ReaderScreen), findsNothing);
     expect(find.text('books: 0'), findsOneWidget);
   });
+
+  testWidgets('a renderer loss clears stale in-book history', (tester) async {
+    final book = Book(path: epub.path, title: 'Old Book', author: 'Jane Doe');
+    final loader = EpubLoader(cacheRoot: Directory(p.join(tmp.path, 'cache')));
+    await _pushReader(tester, book: book, loader: loader);
+
+    final state = tester.state<ReaderScreenState>(find.byType(ReaderScreen));
+    final callbacks = state.createCallbacks();
+    callbacks.onHistoryChanged!(true);
+    await tester.pump();
+    expect(find.byIcon(Icons.undo_rounded), findsOneWidget);
+
+    // The WebView reader calls this from onRenderProcessGone; the renderer's
+    // history is gone, so system Back must be allowed to pop the route.
+    callbacks.onHistoryChanged!(false);
+    await tester.pump();
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byType(ReaderScreen), findsNothing);
+  });
 }
 
 /// Unmounts the reader like closing the screen does, then returns the overall

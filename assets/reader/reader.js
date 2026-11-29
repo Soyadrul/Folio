@@ -469,7 +469,10 @@
 
   function goBack() {
     const entry = state.history.pop();
-    if (!entry) return;
+    if (!entry) {
+      post('history', { canGoBack: false });
+      return;
+    }
     post('history', { canGoBack: state.history.length > 0 });
     restoreHistoryEntry(entry);
   }

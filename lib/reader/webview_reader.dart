@@ -797,6 +797,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         _shellLoaded = false;
         _controller = null;
         _fonts.rendererLost();
+        widget.callbacks.onHistoryChanged?.call(false);
         // Invalidate the load that was running when the renderer died; its
         // `finally` must not touch the state of the replacement load.
         _chapterLoadGeneration++;
