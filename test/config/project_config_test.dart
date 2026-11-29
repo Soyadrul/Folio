@@ -177,4 +177,12 @@ void main() {
     expect(readme, contains('**Book** (CSS-paginated, Android)'));
     expect(readme, contains('**Scroll** (Android + Linux)'));
   });
+
+  test('the main activity reuses one task for file intents', () {
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+    expect(manifest, contains('android:launchMode="singleTask"'));
+    expect(manifest, isNot(contains('android:launchMode="singleTop"')));
+  });
 }
