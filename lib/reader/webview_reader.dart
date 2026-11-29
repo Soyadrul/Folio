@@ -104,6 +104,33 @@ class ReaderCallbacks {
   final void Function(bool canGoBack)? onHistoryChanged;
 }
 
+/// Tracks which family is baked into the current shell and which family has
+/// actually been injected into the live WebView.
+///
+/// A renderer crash replaces the WebView with one built from the old shell.
+/// Resetting only the injected family makes `_onLoadStop` inject the current
+/// family again.
+@visibleForTesting
+class ReaderFontFacesState {
+  String? _shellFamily;
+  String? _injectedFamily;
+
+  void shellBuilt(String family) {
+    _shellFamily = family;
+    _injectedFamily = family;
+  }
+
+  bool needsInjection(String family) => _injectedFamily != family;
+
+  void markInjected(String family) {
+    _injectedFamily = family;
+  }
+
+  void rendererLost() {
+    _injectedFamily = _shellFamily;
+  }
+}
+
 /// The Android reader: one WebView shell that receives chapter HTML from Dart.
 ///
 /// Chapters are swapped inside the document instead of navigating, so moving
@@ -136,7 +163,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     implements ReaderViewBackend {
   InAppWebViewController? _controller;
   String? _shellHtml;
-  String? _fontFacesFamily;
+  final ReaderFontFacesState _fonts = ReaderFontFacesState();
   bool _shellReady = false;
   bool _shellLoaded = false;
   bool _loadingChapter = false;
@@ -279,7 +306,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         if (!mounted) return;
       }
       setState(() {
-        _fontFacesFamily = family;
+        _fonts.shellBuilt(family);
         _shellHtml =
             '''
 <!DOCTYPE html>
@@ -361,7 +388,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
   /// name coming from the book.
   Future<void> _ensureFontFaces() async {
     final family = widget.settings.fontFamily;
-    if (_fontFacesFamily == family) return;
+    if (!_fonts.needsInjection(family)) return;
     final controller = _controller;
     // Do not record the family yet: the shell may already have been built with
     // the previous one and has not loaded, so `_onLoadStop` must still inject
@@ -369,7 +396,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     if (controller == null || !_shellReady) return;
     final css = await readerFontFaceCss(family);
     if (!mounted || widget.settings.fontFamily != family) return;
-    _fontFacesFamily = family;
+    _fonts.markInjected(family);
     await controller.evaluateJavascript(
       source: 'folio.setFontFaces(${jsonEncode(css)});',
     );
@@ -769,6 +796,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         _shellReady = false;
         _shellLoaded = false;
         _controller = null;
+        _fonts.rendererLost();
         // Invalidate the load that was running when the renderer died; its
         // `finally` must not touch the state of the replacement load.
         _chapterLoadGeneration++;
