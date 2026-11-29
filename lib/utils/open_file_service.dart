@@ -15,11 +15,15 @@ class OpenFileService {
 
   final MethodChannel _channel;
   final _controller = StreamController<String>.broadcast();
+  final _failures = StreamController<String>.broadcast();
   bool _started = false;
   bool _disposed = false;
 
   /// File paths, in the order the intents arrived.
   Stream<String> get files => _controller.stream;
+
+  /// Human-readable failures for files the native side could not materialise.
+  Stream<String> get failures => _failures.stream;
 
   /// Starts listening and returns the files that arrived before Dart was ready.
   ///
@@ -43,9 +47,18 @@ class OpenFileService {
   }
 
   Future<void> _handleCall(MethodCall call) async {
-    if (_disposed || call.method != 'openFile') return;
-    final path = call.arguments;
-    if (path is String && path.isNotEmpty) _controller.add(path);
+    if (_disposed) return;
+    if (call.method == 'openFile') {
+      final path = call.arguments;
+      if (path is String && path.isNotEmpty) _controller.add(path);
+      return;
+    }
+    if (call.method == 'openFileFailed') {
+      final raw = call.arguments;
+      _failures.add(
+        raw is String && raw.isNotEmpty ? raw : 'Could not open this file.',
+      );
+    }
   }
 
   Future<void> dispose() async {
@@ -53,5 +66,6 @@ class OpenFileService {
     _disposed = true;
     _channel.setMethodCallHandler(null);
     await _controller.close();
+    await _failures.close();
   }
 }

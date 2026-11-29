@@ -35,6 +35,7 @@ class MainActivity : FlutterActivity() {
     private var initialUriString: String? = null
     private var dartReady = false
     private val pendingFiles = ArrayDeque<String>()
+    private val pendingFailures = ArrayDeque<String>()
     private val pendingUris = ArrayDeque<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,6 +104,9 @@ class MainActivity : FlutterActivity() {
                         val files = pendingFiles.toList()
                         pendingFiles.clear()
                         result.success(files)
+                        while (pendingFailures.isNotEmpty()) {
+                            channel.invokeMethod("openFileFailed", pendingFailures.removeFirst())
+                        }
                         initialUriString?.let { uri ->
                             initialUriString = null
                             processUri(uri)
@@ -145,7 +149,15 @@ class MainActivity : FlutterActivity() {
                 null
             }
             runOnUiThread {
-                if (path == null) return@runOnUiThread
+                if (path == null) {
+                    val message = "Could not open this file."
+                    if (dartReady) {
+                        intentChannel?.invokeMethod("openFileFailed", message)
+                    } else {
+                        pendingFailures.addLast(message)
+                    }
+                    return@runOnUiThread
+                }
                 if (dartReady) {
                     intentChannel?.invokeMethod("openFile", path)
                 } else {
@@ -197,28 +209,29 @@ class MainActivity : FlutterActivity() {
         }
 
         val partial = File(dir, "$digest-$fileName.part")
-        val input = contentResolver.openInputStream(uri) ?: return null
-        input.use { source ->
-            partial.outputStream().use { sink -> source.copyTo(sink) }
+        try {
+            val input = contentResolver.openInputStream(uri) ?: return null
+            input.use { source ->
+                partial.outputStream().use { sink -> source.copyTo(sink) }
+            }
+            if (partial.length() == 0L) {
+                return null
+            }
+            // A file manager can report any document as application/octet-stream.
+            // EPUB is a ZIP, so reject obvious non-books before they reach Dart.
+            if (!looksLikeZip(partial)) {
+                return null
+            }
+            // A provider may reuse the URI for changed content, so a stale target
+            // can exist. Some filesystems refuse to rename onto it.
+            target.delete()
+            if (!partial.renameTo(target)) {
+                return null
+            }
+            return target.absolutePath
+        } finally {
+            if (partial.exists()) partial.delete()
         }
-        if (partial.length() == 0L) {
-            partial.delete()
-            return null
-        }
-        // A file manager can report any document as application/octet-stream.
-        // EPUB is a ZIP, so reject obvious non-books before they reach Dart.
-        if (!looksLikeZip(partial)) {
-            partial.delete()
-            return null
-        }
-        // A provider may reuse the URI for changed content, so a stale target
-        // can exist. Some filesystems refuse to rename onto it.
-        target.delete()
-        if (!partial.renameTo(target)) {
-            partial.delete()
-            return null
-        }
-        return target.absolutePath
     }
 
     /** EPUB is a ZIP container; every valid book starts with the `PK` magic. */

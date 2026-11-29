@@ -85,6 +85,7 @@ class _FolioAppState extends State<FolioApp> with WidgetsBindingObserver {
   late final OpenFileService _openFiles;
   final _pendingOpenFiles = <String>[];
   StreamSubscription<String>? _openSubscription;
+  StreamSubscription<String>? _openFailureSubscription;
   bool _ready = false;
 
   @override
@@ -93,6 +94,11 @@ class _FolioAppState extends State<FolioApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _openFiles = widget.openFiles ?? OpenFileService();
     _openSubscription = _openFiles.files.listen(_handleOpenFile);
+    _openFailureSubscription = _openFiles.failures.listen((message) {
+      _messengerKey.currentState?.showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    });
     // Start the channel after the first frame so a pending file has a
     // navigator to open into.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -119,6 +125,7 @@ class _FolioAppState extends State<FolioApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _openSubscription?.cancel();
+    _openFailureSubscription?.cancel();
     _openFiles.dispose();
     super.dispose();
   }

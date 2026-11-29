@@ -56,6 +56,25 @@ void main() {
     expect(received, ['/cache/new.epub']);
   });
 
+  test('reports a file that could not be opened', () async {
+    final failures = <String>[];
+    service.failures.listen(failures.add);
+
+    messenger.setMockMethodCallHandler(channel, (call) async => <String>[]);
+    await service.start();
+
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('openFileFailed', 'Could not open this file.'),
+      ),
+      (_) {},
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(failures, ['Could not open this file.']);
+  });
+
   test('ignores an empty or non-string file path', () async {
     final received = <String>[];
     service.files.listen(received.add);
