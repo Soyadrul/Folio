@@ -50,6 +50,26 @@ void main() {
     expect(find.textContaining(' px'), findsNothing);
   });
 
+  testWidgets('scroll speed is labelled in pixels per second', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const SettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Scroll speed'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('40 px/s'), findsOneWidget);
+    expect(find.textContaining('dp/s'), findsNothing);
+  });
+
   testWidgets('shows every section from the specification', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

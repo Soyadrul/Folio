@@ -236,7 +236,7 @@ class SettingsScreen extends ConsumerWidget {
                     ((AppSettings.maxScrollSpeed - AppSettings.minScrollSpeed) /
                             5)
                         .round(),
-                displayValue: '${settings.autoScrollSpeed.round()} dp/s',
+                displayValue: '${settings.autoScrollSpeed.round()} px/s',
                 onChanged: (v) =>
                     notifier.update((s) => s.copyWith(autoScrollSpeed: v)),
               ),

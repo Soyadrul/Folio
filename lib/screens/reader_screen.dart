@@ -203,7 +203,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('Scroll speed ${nextSpeed.round()} dp/s'),
+          content: Text('Scroll speed ${nextSpeed.round()} px/s'),
           duration: const Duration(milliseconds: 700),
         ),
       );
@@ -514,7 +514,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
-                              '▶ $_autoSpeed dp/s',
+                              '▶ $_autoSpeed px/s',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
