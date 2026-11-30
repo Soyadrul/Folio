@@ -231,10 +231,13 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         // Following a footnote can leave the saved position on an auxiliary
         // page, which has no progress of its own. Keep the last whole-book
         // progress instead of resetting the library card to zero.
-        _lastOverallProgress =
-            overallProgressFor(document, index, progress) ??
-            saved?.overallProgress ??
-            0;
+        _lastOverallProgress = restoredOverallProgress(
+          document: document,
+          index: index,
+          progress: progress,
+          savedChapterIndex: saved?.chapterIndex,
+          savedOverallProgress: saved?.overallProgress,
+        );
       });
       _syncVolumeKeys(ref.read(settingsNotifierProvider));
     } on EpubException catch (e) {

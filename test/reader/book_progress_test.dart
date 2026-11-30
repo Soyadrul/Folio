@@ -44,6 +44,21 @@ void main() {
 
     expect(overallProgressFor(document, 7, 0.5), isNull);
   });
+
+  test('a saved one-page chapter keeps its saved overall progress', () {
+    final document = _book([200, 200]);
+
+    expect(
+      restoredOverallProgress(
+        document: document,
+        index: 0,
+        progress: 1,
+        savedChapterIndex: 0,
+        savedOverallProgress: 0.25,
+      ),
+      closeTo(0.25, 1e-9),
+    );
+  });
 }
 
 EpubDocument _book(List<int> byteSizes) {

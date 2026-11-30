@@ -24,3 +24,25 @@ double? overallProgressFor(
   final within = pages != null && pages <= 1 && !isLast ? 0.0 : progress;
   return ((position + within) / document.chapters.length).clamp(0.0, 1.0);
 }
+
+/// Book-wide progress to use while reopening a saved position.
+///
+/// A one-page chapter saves `progress == 1`, which would look finished if it
+/// were recomputed without the page count. Trust the saved value when it
+/// belongs to the same chapter.
+double restoredOverallProgress({
+  required EpubDocument document,
+  required int index,
+  required double progress,
+  int? savedChapterIndex,
+  double? savedOverallProgress,
+}) {
+  if (savedChapterIndex == index &&
+      savedOverallProgress != null &&
+      savedOverallProgress > 0) {
+    return savedOverallProgress;
+  }
+  return overallProgressFor(document, index, progress) ??
+      savedOverallProgress ??
+      0;
+}
