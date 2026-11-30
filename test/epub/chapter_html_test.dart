@@ -706,7 +706,9 @@ void main() {
 
         expect(html, contains('font-style: italic'));
         expect(html, contains('font-weight: bold'));
-        expect(html, contains('background-image: url(pic.png)'));
+        expect(html, contains('background: url(pic.png) no-repeat center'));
+        expect(html, contains('no-repeat'));
+        expect(html, contains('center'));
         expect(html, contains('margin: 0'));
         expect(html, isNot(contains('font-size')));
         expect(html, isNot(contains('font-family')));

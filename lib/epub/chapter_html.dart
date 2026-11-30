@@ -1035,26 +1035,58 @@ bool _isFontSize(String token) {
 }
 
 /// Keeps the image layers of a `background` shorthand and drops its colour.
-/// Emitting `background-image` preserves a publisher's texture or gradient
-/// without letting it set the page colour.
+final _backgroundColorFunction = RegExp(
+  r'^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(',
+  caseSensitive: false,
+);
+
+final _backgroundNamedColor = RegExp(
+  r'^(?:aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|'
+  r'blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|'
+  r'chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|'
+  r'darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|'
+  r'darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|'
+  r'darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|'
+  r'deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|'
+  r'forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|'
+  r'greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|'
+  r'lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|'
+  r'lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|'
+  r'lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|'
+  r'lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|'
+  r'mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|'
+  r'mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|'
+  r'mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|'
+  r'orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|'
+  r'papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|'
+  r'rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|'
+  r'sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|'
+  r'steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|'
+  r'whitesmoke|yellow|yellowgreen|transparent|currentcolor)$',
+  caseSensitive: false,
+);
+
+bool _isBackgroundColorToken(String token) {
+  if (token.startsWith('#')) {
+    return RegExp(r'^#[0-9a-f]{3,8}$', caseSensitive: false).hasMatch(token);
+  }
+  return _backgroundColorFunction.hasMatch(token) ||
+      _backgroundNamedColor.hasMatch(token);
+}
+
+/// Emits the `background` shorthand without any colour, so a publisher's
+/// texture, repeat and position survive but cannot set the page colour.
 String _rewriteBackgroundShorthand(String value) {
   final layers = <String>[];
   for (final layer in _splitTopLevel(value, ',')) {
-    final images = <String>[];
+    final kept = <String>[];
     for (final token in _splitTopLevel(layer.trim(), ' ')) {
       final word = token.trim();
-      final lower = word.toLowerCase();
-      if (lower.startsWith('url(') ||
-          lower.contains('gradient(') ||
-          lower.startsWith('image(') ||
-          lower.startsWith('image-set(') ||
-          lower.startsWith('cross-fade(') ||
-          lower.startsWith('element(')) {
-        images.add(word);
-      }
+      if (word.isEmpty || _isBackgroundColorToken(word)) continue;
+      kept.add(word);
     }
-    if (images.isNotEmpty) layers.add(images.join(' '));
+    if (kept.isNotEmpty) layers.add(kept.join(' '));
   }
   if (layers.isEmpty) return '';
-  return 'background-image: ${layers.join(', ')}';
+  return 'background: ${layers.join(', ')}';
 }
