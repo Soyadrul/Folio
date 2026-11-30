@@ -199,4 +199,14 @@ void main() {
       ReaderMode.scroll,
     );
   });
+
+  test('one bad boolean does not reset the other settings', () {
+    final settings = AppSettings.fromJson({
+      'hyphenation': 'yes',
+      'fontSize': 24,
+    });
+
+    expect(settings.fontSize, 24);
+    expect(settings.hyphenation, isTrue);
+  });
 }

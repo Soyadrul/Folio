@@ -276,7 +276,7 @@ class AppSettings {
       json['textAlign'],
       TextAlign.justify,
     ),
-    hyphenation: json['hyphenation'] as bool? ?? true,
+    hyphenation: _bool(json['hyphenation'], true),
     marginHorizontal: _number(
       json['marginHorizontal'],
       16.0,
@@ -286,33 +286,33 @@ class AppSettings {
     // `auto` is kept in the enum only so old saved indexes still decode; the
     // Settings page now offers just Light, Sepia and Dark.
     readingMode: _readingMode(json['readingMode']),
-    keepScreenOn: json['keepScreenOn'] as bool? ?? true,
-    showProgressBar: json['showProgressBar'] as bool? ?? true,
+    keepScreenOn: _bool(json['keepScreenOn'], true),
+    showProgressBar: _bool(json['showProgressBar'], true),
     readerMode: _enumValue(
       ReaderMode.values,
       json['readerMode'],
       ReaderMode.book,
     ),
-    volumeButtonsTurnPages: json['volumeButtonsTurnPages'] as bool? ?? true,
-    invertVolumeButtons: json['invertVolumeButtons'] as bool? ?? false,
-    tapZones: json['tapZones'] as bool? ?? true,
+    volumeButtonsTurnPages: _bool(json['volumeButtonsTurnPages'], true),
+    invertVolumeButtons: _bool(json['invertVolumeButtons'], false),
+    tapZones: _bool(json['tapZones'], true),
     tapZoneWidth: _number(
       json['tapZoneWidth'],
       30.0,
       minTapZoneWidth,
       maxTapZoneWidth,
     ),
-    swipeToTurnPage: json['swipeToTurnPage'] as bool? ?? true,
-    pageAnimation: json['pageAnimation'] as bool? ?? true,
+    swipeToTurnPage: _bool(json['swipeToTurnPage'], true),
+    pageAnimation: _bool(json['pageAnimation'], true),
     autoScrollSpeed: _number(
       json['autoScrollSpeed'],
       40.0,
       minScrollSpeed,
       maxScrollSpeed,
     ),
-    tapToStartStop: json['tapToStartStop'] as bool? ?? true,
-    volumeButtonsChangeSpeed: json['volumeButtonsChangeSpeed'] as bool? ?? true,
-    scrollAutoStart: json['scrollAutoStart'] as bool? ?? false,
+    tapToStartStop: _bool(json['tapToStartStop'], true),
+    volumeButtonsChangeSpeed: _bool(json['volumeButtonsChangeSpeed'], true),
+    scrollAutoStart: _bool(json['scrollAutoStart'], false),
   );
 
   /// A saved font may come from an older version, a backup of another install
@@ -329,6 +329,11 @@ class AppSettings {
     final value = raw is num ? raw.toDouble() : fallback;
     if (value.isNaN || value.isInfinite) return fallback;
     return value.clamp(min, max).toDouble();
+  }
+
+  /// Reads a saved on/off setting, falling back for a missing or mistyped value.
+  static bool _bool(Object? raw, bool fallback) {
+    return raw is bool ? raw : fallback;
   }
 
   static T _enumValue<T extends Enum>(List<T> values, Object? raw, T fallback) {
