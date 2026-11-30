@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:path/path.dart' as p;
@@ -441,8 +442,12 @@ const _voidHtmlTags = {
 };
 
 final _selfClosingTagPattern = RegExp(
-  r'''<([a-zA-Z][a-zA-Z0-9:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)\s*/>''',
+  r'''<([a-zA-Z][a-zA-Z0-9:.-]*)((?:[^>"'/]|/(?!>)|"[^"]*"|'[^']*')*)/>''',
 );
+
+@visibleForTesting
+String expandSelfClosingTagsForTest(String html) =>
+    _expandSelfClosingTags(html);
 
 String _expandSelfClosingTags(String html) {
   return html.replaceAllMapped(_selfClosingTagPattern, (match) {

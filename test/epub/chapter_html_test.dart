@@ -377,6 +377,22 @@ void main() {
       expect(c.bodyHtml, contains('<br>'));
       expect(c.bodyHtml, contains('file:///cache/book/OEBPS/images/pic.jpg'));
     });
+
+    test('a tag followed by 200,000 spaces stays linear', () {
+      final html = '<div${' ' * 200000}/>';
+      final watch = Stopwatch()..start();
+
+      final expanded = expandSelfClosingTagsForTest(html);
+
+      watch.stop();
+      expect(expanded, startsWith('<div'));
+      expect(expanded, endsWith('</div>'));
+      expect(
+        watch.elapsedMilliseconds,
+        lessThan(100),
+        reason: 'the old lazy group plus trailing whitespace was quadratic',
+      );
+    });
   });
 
   group('fragment links', () {
