@@ -427,6 +427,19 @@ test('font faces can be replaced without recreating the style element', async ()
   await wait(120);
 });
 
+test('font faces can be appended without replacing earlier rules', () => {
+  const reader = loadReader();
+  reader.folio.init(defaults());
+
+  reader.folio.setFontFaces("@font-face{font-family:'Lora';}");
+  reader.folio.setFontFaces("@font-face{font-family:'Noto Sans';}", true);
+
+  assert.equal(
+    reader.document.getElementById('folio-font-faces').textContent,
+    "@font-face{font-family:'Lora';}@font-face{font-family:'Noto Sans';}"
+  );
+});
+
 function addParagraph(reader, section, { size, text, childSize, childText } = {}) {
   const paragraph = reader.document.createElement('p');
   paragraph._fontSize = size;

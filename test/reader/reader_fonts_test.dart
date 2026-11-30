@@ -112,4 +112,18 @@ void main() {
       greaterThanOrEqualTo(2),
     );
   });
+
+  test('every font face rule fits in one bridge call', () async {
+    for (final family in kAvailableFonts) {
+      final rules = await readerFontFaceCssRules(family);
+      expect(rules, isNotEmpty, reason: family);
+      for (final rule in rules) {
+        expect(
+          rule.length,
+          lessThan(128 * 1024),
+          reason: '$family must be split into bridge-sized rules',
+        );
+      }
+    }
+  });
 }

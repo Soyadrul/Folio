@@ -385,10 +385,10 @@ String readerFontStack(String family) {
 ///
 /// The WebView is locked down to local book files and inline data, so the
 /// bundled bytes are embedded rather than served from a second origin.
-/// Returns an empty string when [family] has no bundled faces.
-Future<String> readerFontFaceCss(String family) async {
+/// Returns an empty list when [family] has no bundled faces.
+Future<List<String>> readerFontFaceCssRules(String family) async {
   final faces = kReaderFontFaces[family];
-  if (faces == null) return '';
+  if (faces == null) return const [];
   final escaped = family.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
   final buffer = StringBuffer();
   for (final face in faces) {
@@ -396,7 +396,7 @@ Future<String> readerFontFaceCss(String family) async {
     final encoded = base64Encode(
       data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
     );
-    buffer.writeln(
+    buffer.write(
       "@font-face{font-family:'$escaped';"
       'src:url(data:font/woff2;base64,$encoded) format("woff2");'
       'font-weight:${face.weight};font-style:${face.style};'
@@ -404,5 +404,19 @@ Future<String> readerFontFaceCss(String family) async {
       'font-display:swap;}',
     );
   }
-  return buffer.toString();
+  // A single latin face is already larger than the bridge limit once base64
+  // encoded, so split the finished CSS rather than one rule per face. The JS
+  // side concatenates the pieces back into one valid stylesheet.
+  final css = buffer.toString();
+  const chunkSize = 64 * 1024;
+  final chunks = <String>[];
+  for (var start = 0; start < css.length; start += chunkSize) {
+    final end = start + chunkSize < css.length ? start + chunkSize : css.length;
+    chunks.add(css.substring(start, end));
+  }
+  return chunks;
 }
+
+/// All faces for [family] as one CSS string, for embedding in the shell.
+Future<String> readerFontFaceCss(String family) async =>
+    (await readerFontFaceCssRules(family)).join();

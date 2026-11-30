@@ -396,12 +396,14 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     // the previous one and has not loaded, so `_onLoadStop` must still inject
     // the new rules once it is ready.
     if (controller == null || !_shellReady) return;
-    final css = await readerFontFaceCss(family);
+    final rules = await readerFontFaceCssRules(family);
     if (!mounted || widget.settings.fontFamily != family) return;
+    for (var i = 0; i < rules.length; i++) {
+      await controller.evaluateJavascript(
+        source: 'folio.setFontFaces(${jsonEncode(rules[i])}, ${i > 0});',
+      );
+    }
     _fonts.markInjected(family);
-    await controller.evaluateJavascript(
-      source: 'folio.setFontFaces(${jsonEncode(css)});',
-    );
   }
 
   @override

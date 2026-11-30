@@ -227,7 +227,7 @@
   // Dart embeds the selected font as base64 @font-face rules. Keeping them in
   // one style element lets a font change take effect without reloading the
   // shell (which would lose the reading position).
-  function setFontFaces(css) {
+  function setFontFaces(css, append) {
     let style = document.getElementById('folio-font-faces');
     if (!style) {
       style = document.createElement('style');
@@ -235,7 +235,7 @@
       const parent = document.head || document.documentElement;
       parent.insertBefore(style, parent.firstElementChild || null);
     }
-    style.textContent = css;
+    style.textContent = append ? style.textContent + css : css;
     // The font metrics can change once the bytes finish loading.
     invalidateLayout();
     relayout(80);
