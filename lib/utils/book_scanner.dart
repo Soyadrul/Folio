@@ -272,14 +272,33 @@ Future<_CollectedFiles> _collectEpubFiles(Directory root) async {
   final results = <String>[];
   final unreadable = <String>[];
   var permissionDenied = false;
-  final queue = <Directory>[root];
+  final visited = <String>{};
+  final queue = <Directory>[];
+
+  try {
+    final canonical = await root.resolveSymbolicLinks();
+    visited.add(canonical);
+    queue.add(Directory(canonical));
+  } on FileSystemException {
+    queue.add(root);
+  }
 
   while (queue.isNotEmpty) {
     final dir = queue.removeLast();
     try {
       await for (final entity in dir.list(followLinks: false)) {
-        if (entity is Directory) {
-          queue.add(entity);
+        if (entity is Link) {
+          final target = await _linkTarget(entity);
+          if (target == null) continue;
+          final type = await FileSystemEntity.type(target);
+          if (type == FileSystemEntityType.directory) {
+            if (visited.add(target)) queue.add(Directory(target));
+          } else if (type == FileSystemEntityType.file &&
+              target.toLowerCase().endsWith('.epub')) {
+            results.add(target);
+          }
+        } else if (entity is Directory) {
+          if (visited.add(entity.path)) queue.add(entity);
         } else if (entity is File &&
             entity.path.toLowerCase().endsWith('.epub')) {
           results.add(entity.path);
@@ -291,7 +310,19 @@ Future<_CollectedFiles> _collectEpubFiles(Directory root) async {
     }
   }
 
-  return _CollectedFiles(results, unreadable, permissionDenied);
+  return _CollectedFiles(
+    results.toSet().toList(growable: false),
+    unreadable,
+    permissionDenied,
+  );
+}
+
+Future<String?> _linkTarget(Link link) async {
+  try {
+    return await link.resolveSymbolicLinks();
+  } on FileSystemException {
+    return null;
+  }
 }
 
 bool _isPermissionError(FileSystemException error) {

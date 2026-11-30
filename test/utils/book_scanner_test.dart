@@ -178,4 +178,23 @@ void main() {
     expect(scan.books.single.author, 'Unknown Author');
     expect(scan.books.single.lastModifiedMs, greaterThan(0));
   });
+
+  test('follows symlinked books and folders without looping', () async {
+    final real = Directory(p.join(tmp.path, 'real'))..createSync();
+    await EpubFixture.write(real, epub2Entries(), name: 'linked.epub');
+
+    final shelf = Directory(p.join(tmp.path, 'shelf'))..createSync();
+    Link(
+      p.join(shelf.path, 'book.epub'),
+    ).createSync(p.join(real.path, 'linked.epub'));
+
+    final root = Directory(p.join(tmp.path, 'root'))..createSync();
+    Link(p.join(root.path, 'shelf-link')).createSync(shelf.path);
+    Link(p.join(shelf.path, 'loop')).createSync(root.path);
+
+    final scan = await scanFolderForBooks(root.path);
+
+    expect(scan.books, hasLength(1));
+    expect(scan.books.single.title, 'Old Book');
+  });
 }
