@@ -7,6 +7,11 @@ enum ReadingMode { auto, light, dark, sepia }
 /// How the text moves through the screen.
 enum ReaderMode { book, scroll }
 
+/// Linux always scrolls, even when the saved setting still says Book.
+ReaderMode effectiveReaderMode(ReaderMode mode, {required bool android}) {
+  return android ? mode : ReaderMode.scroll;
+}
+
 /// All font families available for selection in the Settings screen.
 ///
 /// The canonical list lives here so saved settings can be validated against

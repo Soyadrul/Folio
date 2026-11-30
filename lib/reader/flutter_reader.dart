@@ -280,6 +280,9 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
 
   ChapterContent? _content;
 
+  ReaderMode get _mode =>
+      effectiveReaderMode(widget.settings.readerMode, android: false);
+
   void _onScroll() {
     if (_restoring || !_scroll.hasClients) return;
     final pixels = _scroll.position.pixels;
@@ -573,8 +576,7 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
       onTapUp: _onTapUp,
       onLongPress: () => widget.callbacks.onToggleChrome?.call(),
       onHorizontalDragEnd: (details) {
-        if (!widget.settings.swipeToTurnPage ||
-            widget.settings.readerMode != ReaderMode.book) {
+        if (!widget.settings.swipeToTurnPage || _mode != ReaderMode.book) {
           return;
         }
         final velocity = details.primaryVelocity ?? 0;
@@ -589,77 +591,77 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
         child: Scrollbar(
           controller: _scroll,
           child: SingleChildScrollView(
-          controller: _scroll,
-          // Leave room for the chrome: on Linux it floats over the content
-          // instead of taking part in the Scaffold layout.
-          padding: EdgeInsets.fromLTRB(
-            widget.settings.marginHorizontal,
-            56,
-            widget.settings.marginHorizontal,
-            80,
-          ),
-          child: Html(
-            anchorKey: _anchorKey,
-            data:
-                '${stripBookThemeCss(content.bookStyleHtml)}'
-                '${content.bodyHtml}',
-            style: {
-              'body': Style(
-                margin: Margins.zero,
-                padding: HtmlPaddings.zero,
-                textAlign: widget.settings.textAlign,
-                backgroundColor: Colors.transparent,
-              ).merge(Style.fromTextStyle(bodyStyle)),
-              'html': Style(backgroundColor: Colors.transparent),
-              'p': Style(margin: Margins.only(bottom: 10)),
-            },
-            onLinkTap: (url, attributes, element) => _openLink(url),
-            // flutter_html hands every `<a href>` tap to its anchor callback
-            // when one is supplied, so both callbacks share [_openLink]. This
-            // also replaces the library's anchor lookup, which would search
-            // for the raw, still-encoded fragment (`note%201`).
-            onAnchorTap: (url, attributes, element) => _openLink(url),
-            extensions: [
-              TagExtension(
-                tagsToExtend: {'img'},
-                builder: (imageContext) {
-                  final src = imageContext.attributes['src'];
-                  final uri = src == null ? null : Uri.tryParse(src);
-                  if (uri == null) return const SizedBox.shrink();
-                  if (uri.scheme == 'data') {
-                    return _buildDataImage(uri);
-                  }
-                  if (uri.scheme != 'file') {
-                    return const SizedBox.shrink();
-                  }
-                  final file = File(
-                    // `toFilePath()` rejects a non-empty fragment, and EPUBs
-                    // attach SVG views and media fragments to image sources.
-                    uri.replace(fragment: '').toFilePath(),
-                  );
-                  if (!file.existsSync()) return const SizedBox.shrink();
-                  if (p.extension(file.path).toLowerCase() == '.svg') {
+            controller: _scroll,
+            // Leave room for the chrome: on Linux it floats over the content
+            // instead of taking part in the Scaffold layout.
+            padding: EdgeInsets.fromLTRB(
+              widget.settings.marginHorizontal,
+              56,
+              widget.settings.marginHorizontal,
+              80,
+            ),
+            child: Html(
+              anchorKey: _anchorKey,
+              data:
+                  '${stripBookThemeCss(content.bookStyleHtml)}'
+                  '${content.bodyHtml}',
+              style: {
+                'body': Style(
+                  margin: Margins.zero,
+                  padding: HtmlPaddings.zero,
+                  textAlign: widget.settings.textAlign,
+                  backgroundColor: Colors.transparent,
+                ).merge(Style.fromTextStyle(bodyStyle)),
+                'html': Style(backgroundColor: Colors.transparent),
+                'p': Style(margin: Margins.only(bottom: 10)),
+              },
+              onLinkTap: (url, attributes, element) => _openLink(url),
+              // flutter_html hands every `<a href>` tap to its anchor callback
+              // when one is supplied, so both callbacks share [_openLink]. This
+              // also replaces the library's anchor lookup, which would search
+              // for the raw, still-encoded fragment (`note%201`).
+              onAnchorTap: (url, attributes, element) => _openLink(url),
+              extensions: [
+                TagExtension(
+                  tagsToExtend: {'img'},
+                  builder: (imageContext) {
+                    final src = imageContext.attributes['src'];
+                    final uri = src == null ? null : Uri.tryParse(src);
+                    if (uri == null) return const SizedBox.shrink();
+                    if (uri.scheme == 'data') {
+                      return _buildDataImage(uri);
+                    }
+                    if (uri.scheme != 'file') {
+                      return const SizedBox.shrink();
+                    }
+                    final file = File(
+                      // `toFilePath()` rejects a non-empty fragment, and EPUBs
+                      // attach SVG views and media fragments to image sources.
+                      uri.replace(fragment: '').toFilePath(),
+                    );
+                    if (!file.existsSync()) return const SizedBox.shrink();
+                    if (p.extension(file.path).toLowerCase() == '.svg') {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: SvgPicture.file(
+                          file,
+                          fit: BoxFit.contain,
+                          placeholderBuilder: (_) => const SizedBox.shrink(),
+                        ),
+                      );
+                    }
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: SvgPicture.file(
+                      child: Image.file(
                         file,
                         fit: BoxFit.contain,
-                        placeholderBuilder: (_) => const SizedBox.shrink(),
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
                     );
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Image.file(
-                      file,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -701,9 +703,7 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
 
   void _onTapUp(TapUpDetails details) {
     final width = context.size?.width ?? 0;
-    if (widget.settings.readerMode == ReaderMode.book &&
-        widget.settings.tapZones &&
-        width > 0) {
+    if (_mode == ReaderMode.book && widget.settings.tapZones && width > 0) {
       final zone = (widget.settings.tapZoneWidth / 100).clamp(0.15, 0.45);
       final x = details.localPosition.dx / width;
       if (x < zone) {
@@ -717,8 +717,7 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
       widget.callbacks.onToggleChrome?.call();
       return;
     }
-    if (widget.settings.readerMode == ReaderMode.scroll &&
-        widget.settings.tapToStartStop) {
+    if (_mode == ReaderMode.scroll && widget.settings.tapToStartStop) {
       toggleAutoScroll();
       return;
     }

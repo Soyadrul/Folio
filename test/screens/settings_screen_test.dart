@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +51,9 @@ void main() {
   });
 
   testWidgets('shows every section from the specification', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
@@ -82,11 +86,44 @@ void main() {
     expect(find.text('SCROLL MODE'), findsOneWidget);
     expect(find.text('Scroll speed'), findsOneWidget);
     expect(find.text('Start automatically when book opens'), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('Linux shows Scroll mode and hides Book-only controls', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    // A tall viewport builds every section, so absence of the Book-only
+    // groups is a real absence, not an off-screen, unbuilt ListView child.
+    tester.view.physicalSize = const Size(1200, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const SettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('MODE'), findsNothing);
+    expect(find.text('BOOK MODE'), findsNothing);
+    expect(find.text('SCROLL MODE'), findsOneWidget);
+    expect(find.text('Scroll speed'), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('changing the mode applies and saves immediately', (
     tester,
   ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
@@ -118,6 +155,7 @@ void main() {
       prefs.getString('folio_app_settings')!,
     );
     expect(saved.readerMode, ReaderMode.scroll);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('Reset asks for confirmation before discarding settings', (

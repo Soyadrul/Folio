@@ -25,6 +25,7 @@ class SettingsScreen extends ConsumerWidget {
     final settings = ref.watch(settingsNotifierProvider);
     final notifier = ref.read(settingsNotifierProvider.notifier);
     final brightness = MediaQuery.of(context).platformBrightness;
+    final showBookMode = defaultTargetPlatform == TargetPlatform.android;
 
     return Scaffold(
       appBar: AppBar(
@@ -72,11 +73,12 @@ class SettingsScreen extends ConsumerWidget {
             _buildPlatformNote(context),
 
           // ── Mode ─────────────────────────────────────────────────────
-          _buildSection(
-            context,
-            title: 'Mode',
-            children: [_buildReaderModeSelector(context, settings, notifier)],
-          ),
+          if (showBookMode)
+            _buildSection(
+              context,
+              title: 'Mode',
+              children: [_buildReaderModeSelector(context, settings, notifier)],
+            ),
 
           // ── Both modes ───────────────────────────────────────────────
           _buildSection(
@@ -153,68 +155,71 @@ class SettingsScreen extends ConsumerWidget {
           ),
 
           // ── Book mode ────────────────────────────────────────────────
-          _buildSection(
-            context,
-            title: 'Book mode',
-            children: [
-              _buildSwitchTile(
-                context,
-                title: 'Volume buttons turn pages',
-                subtitle: 'Volume down goes forward, volume up goes back.',
-                value: settings.volumeButtonsTurnPages,
-                onChanged: (v) => notifier.update(
-                  (s) => s.copyWith(volumeButtonsTurnPages: v),
+          if (showBookMode)
+            _buildSection(
+              context,
+              title: 'Book mode',
+              children: [
+                _buildSwitchTile(
+                  context,
+                  title: 'Volume buttons turn pages',
+                  subtitle: 'Volume down goes forward, volume up goes back.',
+                  value: settings.volumeButtonsTurnPages,
+                  onChanged: (v) => notifier.update(
+                    (s) => s.copyWith(volumeButtonsTurnPages: v),
+                  ),
                 ),
-              ),
-              _buildSwitchTile(
-                context,
-                title: 'Invert volume buttons',
-                subtitle: 'Make volume up go forward instead.',
-                value: settings.invertVolumeButtons,
-                onChanged: (v) =>
-                    notifier.update((s) => s.copyWith(invertVolumeButtons: v)),
-              ),
-              _buildSwitchTile(
-                context,
-                title: 'Tap zones',
-                subtitle:
-                    'Tap the left edge to go back, the right edge forward.',
-                value: settings.tapZones,
-                onChanged: (v) =>
-                    notifier.update((s) => s.copyWith(tapZones: v)),
-              ),
-              _buildSliderTile(
-                context,
-                label: 'Tap zone width',
-                value: settings.tapZoneWidth,
-                min: AppSettings.minTapZoneWidth,
-                max: AppSettings.maxTapZoneWidth,
-                divisions:
-                    (AppSettings.maxTapZoneWidth - AppSettings.minTapZoneWidth)
-                        .round(),
-                displayValue: '${settings.tapZoneWidth.round()}%',
-                onChanged: (v) =>
-                    notifier.update((s) => s.copyWith(tapZoneWidth: v)),
-              ),
-              _buildSwitchTile(
-                context,
-                title: 'Swipe to turn page',
-                subtitle:
-                    'Swipe left for the next page, right for the previous.',
-                value: settings.swipeToTurnPage,
-                onChanged: (v) =>
-                    notifier.update((s) => s.copyWith(swipeToTurnPage: v)),
-              ),
-              _buildSwitchTile(
-                context,
-                title: 'Page animation',
-                subtitle: 'Slide the page into place when turning.',
-                value: settings.pageAnimation,
-                onChanged: (v) =>
-                    notifier.update((s) => s.copyWith(pageAnimation: v)),
-              ),
-            ],
-          ),
+                _buildSwitchTile(
+                  context,
+                  title: 'Invert volume buttons',
+                  subtitle: 'Make volume up go forward instead.',
+                  value: settings.invertVolumeButtons,
+                  onChanged: (v) => notifier.update(
+                    (s) => s.copyWith(invertVolumeButtons: v),
+                  ),
+                ),
+                _buildSwitchTile(
+                  context,
+                  title: 'Tap zones',
+                  subtitle:
+                      'Tap the left edge to go back, the right edge forward.',
+                  value: settings.tapZones,
+                  onChanged: (v) =>
+                      notifier.update((s) => s.copyWith(tapZones: v)),
+                ),
+                _buildSliderTile(
+                  context,
+                  label: 'Tap zone width',
+                  value: settings.tapZoneWidth,
+                  min: AppSettings.minTapZoneWidth,
+                  max: AppSettings.maxTapZoneWidth,
+                  divisions:
+                      (AppSettings.maxTapZoneWidth -
+                              AppSettings.minTapZoneWidth)
+                          .round(),
+                  displayValue: '${settings.tapZoneWidth.round()}%',
+                  onChanged: (v) =>
+                      notifier.update((s) => s.copyWith(tapZoneWidth: v)),
+                ),
+                _buildSwitchTile(
+                  context,
+                  title: 'Swipe to turn page',
+                  subtitle:
+                      'Swipe left for the next page, right for the previous.',
+                  value: settings.swipeToTurnPage,
+                  onChanged: (v) =>
+                      notifier.update((s) => s.copyWith(swipeToTurnPage: v)),
+                ),
+                _buildSwitchTile(
+                  context,
+                  title: 'Page animation',
+                  subtitle: 'Slide the page into place when turning.',
+                  value: settings.pageAnimation,
+                  onChanged: (v) =>
+                      notifier.update((s) => s.copyWith(pageAnimation: v)),
+                ),
+              ],
+            ),
 
           // ── Scroll mode ──────────────────────────────────────────────
           _buildSection(

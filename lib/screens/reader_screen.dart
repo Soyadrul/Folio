@@ -99,6 +99,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   bool get _usesWebView => Platform.isAndroid;
 
+  ReaderMode _effectiveMode(AppSettings settings) =>
+      effectiveReaderMode(settings.readerMode, android: _usesWebView);
+
   @override
   void initState() {
     super.initState();
@@ -167,7 +170,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final wanted =
         !_settingsOpen &&
         _document != null &&
-        (settings.readerMode == ReaderMode.book
+        (_effectiveMode(settings) == ReaderMode.book
             ? settings.volumeButtonsTurnPages
             : settings.volumeButtonsChangeSpeed);
     VolumeKeys.setDesired(_onVolumeKey, wanted);
@@ -175,7 +178,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   void _onVolumeKey(VolumeKey key) {
     final settings = ref.read(settingsNotifierProvider);
-    if (settings.readerMode == ReaderMode.book) {
+    if (_effectiveMode(settings) == ReaderMode.book) {
       if (!settings.volumeButtonsTurnPages) return;
       // Volume up is "previous" by default; invert swaps the two.
       if (volumeKeyTurnsForward(
@@ -729,7 +732,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                 ],
               ),
             ),
-            if (settings.readerMode == ReaderMode.scroll)
+            if (_effectiveMode(settings) == ReaderMode.scroll)
               IconButton(
                 icon: Icon(
                   _autoRunning

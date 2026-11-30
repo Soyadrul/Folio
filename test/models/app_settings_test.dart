@@ -184,4 +184,19 @@ void main() {
     final known = AppSettings.fromJson(const {'fontFamily': 'Lora'});
     expect(known.fontFamily, 'Lora');
   });
+
+  test('non-Android platforms always use scroll mode', () {
+    expect(
+      effectiveReaderMode(ReaderMode.book, android: false),
+      ReaderMode.scroll,
+    );
+    expect(
+      effectiveReaderMode(ReaderMode.book, android: true),
+      ReaderMode.book,
+    );
+    expect(
+      effectiveReaderMode(ReaderMode.scroll, android: true),
+      ReaderMode.scroll,
+    );
+  });
 }
