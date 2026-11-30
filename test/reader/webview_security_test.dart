@@ -39,4 +39,12 @@ void main() {
     expect(readerAllowsNavigation(shellLoaded: false), isTrue);
     expect(readerAllowsNavigation(shellLoaded: true), isFalse);
   });
+
+  test('CRLF and CR scripts hash the same as LF', () {
+    const crlf = 'a\r\nb\rc';
+    const lf = 'a\nb\nc';
+
+    expect(normalizeReaderScript(crlf), lf);
+    expect(readerContentSecurityPolicy(crlf), readerContentSecurityPolicy(lf));
+  });
 }

@@ -295,7 +295,9 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
   Future<void> _loadShell() async {
     try {
       final css = await rootBundle.loadString('assets/reader/reader.css');
-      final js = await rootBundle.loadString('assets/reader/reader.js');
+      final js = normalizeReaderScript(
+        await rootBundle.loadString('assets/reader/reader.js'),
+      );
       var family = widget.settings.fontFamily;
       var fonts = await readerFontFaceCss(family);
       if (!mounted) return;

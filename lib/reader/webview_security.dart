@@ -32,6 +32,12 @@ InAppWebViewSettings readerWebViewSettings({bool inspectable = false}) {
   );
 }
 
+/// The HTML parser normalises CRLF and lone CR to LF before hashing an inline
+/// script. Hash the same text the browser will hash.
+String normalizeReaderScript(String script) {
+  return script.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+}
+
 /// Content-Security-Policy for the reader shell.
 ///
 /// Everything is denied by default. Images, styles, fonts and media may only
@@ -40,7 +46,9 @@ InAppWebViewSettings readerWebViewSettings({bool inspectable = false}) {
 /// book markup cannot inject another script even if the HTML sanitiser misses
 /// a construct.
 String readerContentSecurityPolicy(String shellScript) {
-  final digest = sha256.convert(utf8.encode(shellScript));
+  final digest = sha256.convert(
+    utf8.encode(normalizeReaderScript(shellScript)),
+  );
   final hash = base64.encode(digest.bytes);
   return "default-src 'none'; "
       "img-src file: data:; "
