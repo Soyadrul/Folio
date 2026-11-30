@@ -721,6 +721,27 @@ void main() {
 
     expect(find.byType(ReaderScreen), findsNothing);
   });
+
+  testWidgets('reader content respects the top and bottom safe area', (
+    tester,
+  ) async {
+    final book = Book(path: epub.path, title: 'Old Book', author: 'Jane Doe');
+    final loader = EpubLoader(cacheRoot: Directory(p.join(tmp.path, 'cache')));
+    await _pushReader(tester, book: book, loader: loader);
+
+    final safeArea = tester.widget<SafeArea>(
+      find
+          .ancestor(
+            of: find.byType(FlutterReader),
+            matching: find.byType(SafeArea),
+          )
+          .first,
+    );
+    expect(safeArea.top, isTrue);
+    expect(safeArea.bottom, isTrue);
+    expect(safeArea.left, isFalse);
+    expect(safeArea.right, isFalse);
+  });
 }
 
 /// Unmounts the reader like closing the screen does, then returns the overall
