@@ -214,6 +214,27 @@ void main() {
       final book = await loader().load(file.path);
       expect(book.coverImagePath, endsWith('OEBPS/images/pic.jpg'));
     });
+
+    test('treats an all non-linear spine as the reading order', () async {
+      final opf = epub2Opf
+          .replaceFirst(
+            '<itemref idref="ch1"/>',
+            '<itemref idref="ch1" linear="no"/>',
+          )
+          .replaceFirst(
+            '<itemref idref="ch2"/>',
+            '<itemref idref="ch2" linear="no"/>',
+          );
+      final file = await EpubFixture.write(tmp, epub2Entries(opf: opf));
+
+      final book = await loader().load(file.path);
+
+      expect(book.chapters.map((c) => c.href), [
+        'text/ch1.xhtml',
+        'text/ch2.xhtml',
+        'text/notes.xhtml',
+      ]);
+    });
   });
 
   group('EPUB 3', () {

@@ -751,6 +751,7 @@ class EpubLoader {
       ));
     }
 
+    final hasLinearSpineItem = spineDocuments.any((d) => d.linear);
     final orderedDocuments =
         <
           ({
@@ -766,9 +767,11 @@ class EpubLoader {
           })
         >[
           for (final document in spineDocuments)
-            if (document.linear) (document: document, auxiliary: false),
+            if (document.linear || !hasLinearSpineItem)
+              (document: document, auxiliary: false),
           for (final document in spineDocuments)
-            if (!document.linear) (document: document, auxiliary: true),
+            if (!document.linear && hasLinearSpineItem)
+              (document: document, auxiliary: true),
         ];
     final knownPaths = spineDocuments.map((d) => d.relPath).toSet();
     for (final item in manifestItems.values) {
