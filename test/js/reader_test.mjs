@@ -1208,6 +1208,33 @@ test('a native scroll during auto-scroll pauses it', () => {
   assert.equal(scroller.scrollTop, stoppedAt);
 });
 
+test('auto-scroll stops when the next chapter never arrives', () => {
+  const reader = loadReader({ deferFrames: true });
+  const { folio, scroller } = reader;
+
+  folio.init(defaults());
+  folio.setChapter({
+    index: 0,
+    html: '<p>last loaded</p>',
+    hasNext: true,
+  });
+  scroller.clientHeight = 600;
+  scroller.scrollHeight = 600;
+
+  folio.startAutoScroll();
+  reader.flushFrame(1000);
+  assert.equal(folio.state().running, true);
+
+  reader.flushFrame(7000);
+  assert.equal(folio.state().running, false);
+  assert.ok(
+    reader.posts.some(
+      (post) => post.type === 'autoScroll' && post.running === false
+    ),
+    'the chrome must be told that auto-scroll stopped'
+  );
+});
+
 test('pointercancel clears the gesture and pauses auto-scroll', () => {
   const reader = loadReader({ deferFrames: true });
   const { folio, document, posts, scroller, content } = reader;

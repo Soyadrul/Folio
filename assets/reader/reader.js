@@ -36,6 +36,7 @@
       written: 0,
       raf: 0,
       started: false,
+      stuckSince: null,
     },
     touch: null,
     lastReport: 0,
@@ -938,6 +939,7 @@
     if (isBook() || state.auto.running) return;
     state.auto.running = true;
     state.auto.started = true;
+    state.auto.stuckSince = null;
     state.auto.pos = scroller().scrollTop;
     state.auto.written = state.auto.pos;
     state.auto.last = performance.now();
@@ -955,9 +957,16 @@
           pauseAutoScroll();
           return;
         }
+        if (state.auto.stuckSince == null) {
+          state.auto.stuckSince = now;
+        } else if (now - state.auto.stuckSince >= 5000) {
+          pauseAutoScroll();
+          return;
+        }
         state.auto.raf = requestAnimationFrame(step);
         return;
       }
+      state.auto.stuckSince = null;
       scroller().scrollTop = state.auto.pos;
       state.auto.written = state.auto.pos;
       state.auto.raf = requestAnimationFrame(step);
