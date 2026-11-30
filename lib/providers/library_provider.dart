@@ -171,39 +171,40 @@ class LibraryNotifier extends Notifier<LibraryState> {
       ),
     );
 
-    if (!await _hasStoragePermission()) {
-      if (token != _scanToken) return;
-      _update(
-        (current) => current.copyWith(
-          isLoading: false,
-          needsPermission: true,
-          errorMessage: 'Storage permission is required to read your books.',
-        ),
-      );
-      return;
-    }
-
-    if (!await Directory(path).exists()) {
-      if (token != _scanToken) return;
-      _update(
-        (current) => current.copyWith(
-          isLoading: false,
-          errorMessage: 'Folder not found: $path',
-        ),
-      );
-      return;
-    }
-
-    if (persist) {
-      // A newer scan may have started while the permission or directory check
-      // was in flight. Only the newest scan may record the folder it was given.
-      if (token != _scanToken) return;
-      final prefs = await SharedPreferences.getInstance();
-      if (token != _scanToken) return;
-      await prefs.setString(_kLibraryFolderKey, path);
-    }
-
     try {
+      if (!await _hasStoragePermission()) {
+        if (token != _scanToken) return;
+        _update(
+          (current) => current.copyWith(
+            isLoading: false,
+            needsPermission: true,
+            errorMessage: 'Storage permission is required to read your books.',
+          ),
+        );
+        return;
+      }
+
+      if (!await Directory(path).exists()) {
+        if (token != _scanToken) return;
+        _update(
+          (current) => current.copyWith(
+            isLoading: false,
+            errorMessage: 'Folder not found: $path',
+          ),
+        );
+        return;
+      }
+
+      if (persist) {
+        // A newer scan may have started while the permission or directory
+        // check was in flight. Only the newest scan may record the folder it
+        // was given.
+        if (token != _scanToken) return;
+        final prefs = await SharedPreferences.getInstance();
+        if (token != _scanToken) return;
+        await prefs.setString(_kLibraryFolderKey, path);
+      }
+
       final scanned = await _scanner(
         path,
         cachePath: await _metadataCachePath(),

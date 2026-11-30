@@ -58,6 +58,28 @@ void main() {
     expect(state.errorMessage, contains('Storage permission'));
   });
 
+  test('a throwing permission check ends the loading state', () async {
+    final container = ProviderContainer(
+      overrides: [
+        libraryProvider.overrideWith(
+          () => LibraryNotifier(
+            scanner: (path, {cachePath}) async => const LibraryScan(),
+            hasStoragePermission: () async {
+              throw StateError('storage unavailable');
+            },
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(libraryProvider.notifier).scanFolder(tmp.path);
+
+    final state = container.read(libraryProvider);
+    expect(state.isLoading, isFalse);
+    expect(state.errorMessage, contains('Could not scan folder'));
+  });
+
   test('does not save a folder that does not exist', () async {
     final container = containerWith(
       (path, {cachePath}) async => const LibraryScan(),
