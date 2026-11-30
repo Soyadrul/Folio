@@ -477,6 +477,16 @@ void main() {
       expect(scoped, contains('/* a } comment */'));
       expect(scoped, contains('$scope p::before{ content: "}" }'));
     });
+
+    test('a selector containing .folio-chapter is still fenced', () {
+      final scoped = scopeBookCss(
+        ':not(.folio-chapter) p { color: red }',
+        scope,
+      );
+
+      expect(scoped, startsWith('$scope '));
+      expect(scoped, contains(':not(.folio-chapter) p'));
+    });
   });
 
   group('prepareChapterStyles', () {

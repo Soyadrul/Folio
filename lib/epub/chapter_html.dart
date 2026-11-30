@@ -702,7 +702,7 @@ String _scopeSelectorList(String selectors, String scope) {
 String _scopeSelector(String raw, String scope) {
   final selector = raw.trim();
   if (selector.isEmpty) return '';
-  if (selector.contains('.folio-chapter')) return selector;
+  if (selector.startsWith(scope)) return selector;
   final replaced = _replaceRootSelector(selector, scope);
   if (replaced.startsWith(scope)) return replaced;
   if (replaced.startsWith('>') ||
