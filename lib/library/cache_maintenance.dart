@@ -14,6 +14,7 @@ Future<int> pruneIncomingFiles(
   Directory cacheDir, {
   Duration maxAge = const Duration(days: 7),
   DateTime? now,
+  Future<void> Function(String path)? onRemoved,
 }) async {
   final incoming = Directory(p.join(cacheDir.path, 'incoming'));
   if (!await incoming.exists()) return 0;
@@ -29,6 +30,11 @@ Future<int> pruneIncomingFiles(
         if (isPartial || stat.modified.isBefore(cutoff)) {
           await entity.delete();
           removed++;
+          try {
+            await onRemoved?.call(entity.path);
+          } catch (_) {
+            // A stale preference must not stop the cache cleanup.
+          }
         }
       } on FileSystemException {
         // A file another process still holds is left for the next startup.
@@ -89,8 +95,7 @@ Future<int> pruneLibraryCaches({
         if (entity is! File) continue;
         final name = p.basename(entity.path);
         if (!name.endsWith('.jpg') && !name.endsWith('.none')) continue;
-        if (await _olderThan(entity, cutoff) &&
-            await _deleteQuietly(entity)) {
+        if (await _olderThan(entity, cutoff) && await _deleteQuietly(entity)) {
           removed++;
         }
       }

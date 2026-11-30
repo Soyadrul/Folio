@@ -6,7 +6,9 @@ import 'package:folio/epub/epub.dart';
 import 'package:folio/library/cache_maintenance.dart';
 import 'package:folio/library/cache_service.dart';
 import 'package:folio/library/cover_service.dart';
+import 'package:folio/reader/reading_position.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   late Directory cache;
@@ -65,8 +67,7 @@ void main() {
 
   test('pruneLibraryCaches drops old, abandoned and temporary books', () async {
     final now = DateTime(2026, 11, 10, 12);
-    final source = File(p.join(cache.path, 'kept.epub'))
-      ..writeAsBytesSync([1]);
+    final source = File(p.join(cache.path, 'kept.epub'))..writeAsBytesSync([1]);
 
     final fresh = epubCache(
       'fresh',
@@ -115,8 +116,7 @@ void main() {
   test('clear keeps the open book and removes every other cache', () async {
     final epubRoot = Directory(p.join(cache.path, 'epub'))..createSync();
     final coversRoot = Directory(p.join(cache.path, 'covers'))..createSync();
-    final source = File(p.join(cache.path, 'open.epub'))
-      ..writeAsBytesSync([1]);
+    final source = File(p.join(cache.path, 'open.epub'))..writeAsBytesSync([1]);
     final openDir = epubCache('open', source: source.path);
     final otherDir = epubCache(
       'other',
@@ -132,6 +132,28 @@ void main() {
 
     expect(openDir.existsSync(), isTrue);
     expect(otherDir.existsSync(), isFalse);
-    expect(coversRoot.existsSync() && coversRoot.listSync().isNotEmpty, isFalse);
+    expect(
+      coversRoot.existsSync() && coversRoot.listSync().isNotEmpty,
+      isFalse,
+    );
+  });
+
+  test('pruning an incoming copy also removes its saved position', () async {
+    SharedPreferences.setMockInitialValues({});
+    final incoming = Directory(p.join(cache.path, 'incoming'))
+      ..createSync(recursive: true);
+    final old = File(p.join(incoming.path, 'old-book.epub'))
+      ..writeAsBytesSync([1, 2, 3]);
+    old.setLastModifiedSync(DateTime.now().subtract(const Duration(days: 30)));
+
+    const store = ReadingPositionStore();
+    await store.save(
+      old.path,
+      const ReadingPosition(chapterIndex: 4, progress: 0.5),
+    );
+
+    await pruneIncomingFiles(cache, onRemoved: store.remove);
+
+    expect(await store.load(old.path), isNull);
   });
 }

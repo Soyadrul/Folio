@@ -28,6 +28,7 @@ import 'library/cache_maintenance.dart';
 import 'library/cache_service.dart';
 import 'models/book.dart';
 import 'providers/settings_provider.dart';
+import 'reader/reading_position.dart';
 import 'screens/home_screen.dart';
 import 'screens/reader_screen.dart';
 import 'utils/error_reporting.dart';
@@ -155,7 +156,10 @@ class _FolioAppState extends State<FolioApp> with WidgetsBindingObserver {
   Future<void> _pruneCaches() async {
     try {
       final cache = await getTemporaryDirectory();
-      await pruneIncomingFiles(cache);
+      await pruneIncomingFiles(
+        cache,
+        onRemoved: (path) => const ReadingPositionStore().remove(path),
+      );
       await CacheService().prune();
     } catch (error) {
       debugPrint('Folio: could not prune the cache: $error');
