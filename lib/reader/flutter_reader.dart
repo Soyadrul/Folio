@@ -62,7 +62,6 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
   int? _pendingChapter;
   double _pendingProgress = 0;
   String? _pendingElement;
-  double _lastScrollPixels = 0;
   int _lastLoadFinishedAt = 0;
 
   /// Auto-scroll has been started once for this book. "Start automatically"
@@ -199,7 +198,6 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
       if (!_jumpToAnchor(element) && progress > 0) {
         _scroll.jumpTo(_scroll.position.maxScrollExtent * progress);
       }
-      _lastScrollPixels = _scroll.position.pixels;
       _autoPosition = _scroll.position.pixels;
       _restoring = false;
       _finishLoad();
@@ -294,31 +292,24 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
       pauseAutoScroll();
     }
 
-    final direction = pixels > _lastScrollPixels
-        ? 1
-        : (pixels < _lastScrollPixels ? -1 : 0);
-    _lastScrollPixels = pixels;
     _report();
-    _maybeCrossChapter(direction);
   }
 
-  /// Turns the page only after the reader has actually reached an edge.
+  /// Turns the page only after the reader tries to scroll past an edge.
   ///
   /// A chapter shorter than the viewport has `maxScrollExtent == 0`; it must
-  /// stay on screen instead of immediately loading the next chapter.
-  void _maybeCrossChapter(int direction) {
-    if (direction == 0 || _loading || _restoring) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastLoadFinishedAt < _boundaryGuard.inMilliseconds) return;
-    final position = _scroll.position;
-    final max = position.maxScrollExtent;
-    if (direction > 0 && max > 0 && position.pixels >= max - 1) {
+  /// stay on screen instead of immediately loading the next chapter. Merely
+  /// resting at an edge is not a gesture, so only an overscroll crosses.
+  bool _onOverscroll(OverscrollNotification notification) {
+    if (_restoring || _loading) return false;
+    if (notification.overscroll > 0) {
       final next = widget.document.nextReadingIndex(_chapterIndex);
       if (next != null) _load(next);
-    } else if (direction < 0 && position.pixels <= 1) {
+    } else if (notification.overscroll < 0) {
       final previous = widget.document.previousReadingIndex(_chapterIndex);
       if (previous != null) _load(previous, progress: 1);
     }
+    return false;
   }
 
   /// Scroll produces dozens of notifications per second. Coalesce them into
@@ -593,9 +584,11 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
           prevPage();
         }
       },
-      child: Scrollbar(
-        controller: _scroll,
-        child: SingleChildScrollView(
+      child: NotificationListener<OverscrollNotification>(
+        onNotification: _onOverscroll,
+        child: Scrollbar(
+          controller: _scroll,
+          child: SingleChildScrollView(
           controller: _scroll,
           // Leave room for the chrome: on Linux it floats over the content
           // instead of taking part in the Scaffold layout.
@@ -666,6 +659,7 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
                 },
               ),
             ],
+          ),
           ),
         ),
       ),

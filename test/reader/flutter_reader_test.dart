@@ -82,6 +82,44 @@ void main() {
     expect(changes, [1, 0]);
   });
 
+  testWidgets('a chapter edge only crosses after an overscroll gesture', (
+    tester,
+  ) async {
+    final document = _FakeDocument([_longBody(), _longBody()]);
+    final changes = <int>[];
+    final controller = ReaderContentController();
+
+    await _pumpReader(
+      tester,
+      _readerApp(
+        document: document,
+        controller: controller,
+        changes: changes,
+        initialChapter: 1,
+      ),
+    );
+    expect(changes, [1]);
+
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    // Move away from the top, wait out the post-load boundary guard, then
+    // scroll back. The old code swapped chapters as soon as this reached 0.
+    scrollable.position.jumpTo(200);
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 600)),
+    );
+    scrollable.position.jumpTo(0);
+    await tester.pump();
+    expect(changes, [1], reason: 'resting at the top must not swap chapters');
+
+    await tester.drag(find.byType(FlutterReader), const Offset(0, 120));
+    await _pumpFrames(tester, 3);
+
+    expect(changes, [1, 0]);
+  });
+
   testWidgets('a load requested while another runs is queued, not dropped', (
     tester,
   ) async {
