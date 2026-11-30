@@ -591,7 +591,9 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         .where((c) => p.equals(c.path, link.path))
         .firstOrNull;
     if (chapter == null) {
-      widget.callbacks.onError?.call('This link points outside the book.');
+      widget.callbacks.onError?.call(
+        bookLinkErrorMessage(link.path, widget.document.rootDir),
+      );
       return;
     }
     await loadChapter(chapter.index, progress: 0, element: link.fragment);

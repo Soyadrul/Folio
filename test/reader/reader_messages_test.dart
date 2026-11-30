@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:folio/epub/href_resolver.dart';
 import 'package:folio/reader/webview_reader.dart';
 
 void main() {
@@ -55,5 +56,16 @@ void main() {
     );
     expect(unsupportedLinkMessage('file:///book/ch2.xhtml'), isNull);
     expect(unsupportedLinkMessage('#note1'), isNull);
+  });
+
+  test('a link to a book resource names the real problem', () {
+    expect(
+      bookLinkErrorMessage('/cache/book/OEBPS/images/pic.jpg', '/cache/book'),
+      'This link does not point to a readable page.',
+    );
+    expect(
+      bookLinkErrorMessage('/elsewhere/notes.xhtml', '/cache/book'),
+      'This link points outside the book.',
+    );
   });
 }

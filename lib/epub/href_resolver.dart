@@ -76,6 +76,15 @@ LocalLink? parseFileLink(String href) {
   }
 }
 
+/// The message for a link that did not resolve to an openable document.
+String bookLinkErrorMessage(String targetPath, String bookRoot) {
+  final inside =
+      p.isWithin(bookRoot, targetPath) || p.equals(bookRoot, targetPath);
+  return inside
+      ? 'This link does not point to a readable page.'
+      : 'This link points outside the book.';
+}
+
 /// Resolves EPUB links against the document that contains them.
 ///
 /// EPUB hrefs are relative to the containing file (a chapter, the OPF, the
