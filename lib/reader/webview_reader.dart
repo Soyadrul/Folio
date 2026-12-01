@@ -164,6 +164,10 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
   InAppWebViewController? _controller;
   String? _shellHtml;
   final ReaderFontFacesState _fonts = ReaderFontFacesState();
+
+  /// Bumped by every font injection attempt so an older chunked write cannot
+  /// interleave with a newer family's stylesheet.
+  int _fontInjectionGeneration = 0;
   bool _shellReady = false;
   bool _shellLoaded = false;
   bool _loadingChapter = false;
@@ -396,12 +400,19 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     // the previous one and has not loaded, so `_onLoadStop` must still inject
     // the new rules once it is ready.
     if (controller == null || !_shellReady) return;
-    final rules = await readerFontFaceCssRules(family);
-    if (!mounted || widget.settings.fontFamily != family) return;
-    for (var i = 0; i < rules.length; i++) {
+    final generation = ++_fontInjectionGeneration;
+    final chunks = await readerFontFaceCssRules(family);
+    if (!mounted ||
+        generation != _fontInjectionGeneration ||
+        widget.settings.fontFamily != family) {
+      return;
+    }
+    for (var i = 0; i < chunks.length; i++) {
       await controller.evaluateJavascript(
-        source: 'folio.setFontFaces(${jsonEncode(rules[i])}, ${i > 0});',
+        source: 'folio.setFontFaces(${jsonEncode(chunks[i])}, ${i > 0});',
       );
+      // A newer request owns the stylesheet now; stop appending to it.
+      if (!mounted || generation != _fontInjectionGeneration) return;
     }
     _fonts.markInjected(family);
   }

@@ -113,17 +113,22 @@ void main() {
     );
   });
 
-  test('every font face rule fits in one bridge call', () async {
+  test('every font face chunk fits in one bridge call', () async {
     for (final family in kAvailableFonts) {
-      final rules = await readerFontFaceCssRules(family);
-      expect(rules, isNotEmpty, reason: family);
-      for (final rule in rules) {
+      final chunks = await readerFontFaceCssRules(family);
+      expect(chunks, isNotEmpty, reason: family);
+      for (final chunk in chunks) {
         expect(
-          rule.length,
+          chunk.length,
           lessThan(128 * 1024),
-          reason: '$family must be split into bridge-sized rules',
+          reason: '$family must be split into bridge-sized chunks',
         );
       }
+      // The pieces are slices, so concatenating them must restore valid CSS.
+      final css = chunks.join();
+      expect(css, startsWith('@font-face'), reason: family);
+      expect(css, endsWith('}'), reason: family);
+      expect(css, contains("font-family:'$family'"), reason: family);
     }
   });
 }

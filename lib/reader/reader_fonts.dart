@@ -381,10 +381,12 @@ String readerFontStack(String family) {
   return '"$family", $fallback';
 }
 
-/// Builds inline `@font-face` rules for [family] with base64 data URIs.
+/// Builds the inline `@font-face` CSS for [family] with base64 data URIs,
+/// split into pieces small enough for one bridge call.
 ///
-/// The WebView is locked down to local book files and inline data, so the
-/// bundled bytes are embedded rather than served from a second origin.
+/// The pieces are arbitrary slices of the concatenated stylesheet, not whole
+/// rules: join them, or append them in order, to get valid CSS. A single face
+/// is already larger than the bridge limit once base64 encoded.
 /// Returns an empty list when [family] has no bundled faces.
 Future<List<String>> readerFontFaceCssRules(String family) async {
   final faces = kReaderFontFaces[family];
