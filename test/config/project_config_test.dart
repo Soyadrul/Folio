@@ -185,4 +185,20 @@ void main() {
     expect(manifest, contains('android:launchMode="singleTask"'));
     expect(manifest, isNot(contains('android:launchMode="singleTop"')));
   });
+
+  test('quality runs on every push and pull request', () {
+    final workflow = File(
+      '.github/workflows/build-release.yml',
+    ).readAsStringSync();
+
+    expect(workflow, contains('pull_request:'));
+
+    final qualityStart = workflow.indexOf('  quality:');
+    final buildStart = workflow.indexOf('  build:');
+    expect(qualityStart, greaterThan(-1));
+    expect(buildStart, greaterThan(qualityStart));
+
+    final quality = workflow.substring(qualityStart, buildStart);
+    expect(quality, isNot(contains('should_build')));
+  });
 }

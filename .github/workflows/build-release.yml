@@ -17,6 +17,11 @@ on:
   push:
     paths-ignore: ['**/*.md']
 
+  # Run analysis and tests on every pull request too. The quality gate below is
+  # not gated on the [BUILD] keyword, so a PR gets checked even without one.
+  pull_request:
+    paths-ignore: ['**/*.md']
+
   # Allow manual triggering from GitHub Actions tab
   workflow_dispatch:
     inputs:
@@ -165,8 +170,6 @@ jobs:
   # ============================================================================
   quality:
     name: Analyze and test
-    needs: check-trigger
-    if: needs.check-trigger.outputs.should_build == 'true'
     runs-on: ubuntu-latest
 
     steps:
