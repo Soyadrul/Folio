@@ -202,9 +202,15 @@ void main() {
     final real = Directory(p.join(tmp.path, 'real'))..createSync();
     await EpubFixture.write(real, epub2Entries(), name: 'a.epub');
     final link = Link(p.join(tmp.path, 'library'))..createSync(real.path);
+    // The same book reachable directly and through a file link must appear
+    // once, under the spelling of the library root the user picked.
+    Link(
+      p.join(link.path, 'linked.epub'),
+    ).createSync(p.join(real.path, 'a.epub'));
 
     final scan = await scanFolderForBooks(link.path);
 
+    expect(scan.books, hasLength(1));
     expect(scan.books.single.path, p.join(link.path, 'a.epub'));
   });
 }

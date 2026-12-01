@@ -279,6 +279,7 @@ Future<_CollectedFiles> _collectEpubFiles(Directory root) async {
   // users whose library folder is itself a symlink.
   final visited = <String>{};
   final queue = <Directory>[root];
+  final canonicalRoot = await _canonicalDirectory(root);
 
   while (queue.isNotEmpty) {
     final dir = queue.removeLast();
@@ -294,7 +295,9 @@ Future<_CollectedFiles> _collectEpubFiles(Directory root) async {
             queue.add(Directory(target));
           } else if (type == FileSystemEntityType.file &&
               target.toLowerCase().endsWith('.epub')) {
-            results.add(target);
+            // A book link under a symlinked root resolves to its real path;
+            // map it back so it is not listed twice under two spellings.
+            results.add(_spellingUnderRoot(target, canonicalRoot, root.path));
           }
         } else if (entity is Directory) {
           queue.add(entity);
@@ -322,6 +325,19 @@ Future<String?> _canonicalDirectory(Directory dir) async {
   } on FileSystemException {
     return null;
   }
+}
+
+/// Expresses [target] in [rootPath]'s spelling when it lives under
+/// [canonicalRoot], so a symlinked book and its real file compare equal.
+String _spellingUnderRoot(
+  String target,
+  String? canonicalRoot,
+  String rootPath,
+) {
+  if (canonicalRoot == null || !p.isWithin(canonicalRoot, target)) {
+    return target;
+  }
+  return p.join(rootPath, p.relative(target, from: canonicalRoot));
 }
 
 Future<String?> _linkTarget(Link link) async {
