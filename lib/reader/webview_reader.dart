@@ -400,13 +400,16 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     // the previous one and has not loaded, so `_onLoadStop` must still inject
     // the new rules once it is ready.
     if (controller == null || !_shellReady) return;
-    final generation = ++_fontInjectionGeneration;
     final chunks = await readerFontFaceCssRules(family);
     if (!mounted ||
-        generation != _fontInjectionGeneration ||
-        widget.settings.fontFamily != family) {
+        widget.settings.fontFamily != family ||
+        !identical(controller, _controller) ||
+        !_shellReady) {
       return;
     }
+    // Claim the stylesheet only once the bytes are ready, so a newer attempt
+    // that fails to load them cannot cancel this one.
+    final generation = ++_fontInjectionGeneration;
     for (var i = 0; i < chunks.length; i++) {
       await controller.evaluateJavascript(
         source: 'folio.setFontFaces(${jsonEncode(chunks[i])}, ${i > 0});',
@@ -813,6 +816,9 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         _shellReady = false;
         _shellLoaded = false;
         _controller = null;
+        // A chunked injection may still be awaiting the bridge; invalidate it
+        // before resetting the tracker so it cannot mark a dead shell as done.
+        _fontInjectionGeneration++;
         _fonts.rendererLost();
         widget.callbacks.onHistoryChanged?.call(false);
         // Invalidate the load that was running when the renderer died; its
