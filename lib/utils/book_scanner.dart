@@ -272,19 +272,18 @@ Future<_CollectedFiles> _collectEpubFiles(Directory root) async {
   final results = <String>[];
   final unreadable = <String>[];
   var permissionDenied = false;
+  // Canonical paths of every folder already listed. Canonicalising detects
+  // both cycles and the same folder reached through two names, while the
+  // queued path keeps the spelling the user chose. Replacing the root with its
+  // target here would change every book path and orphan saved positions for
+  // users whose library folder is itself a symlink.
   final visited = <String>{};
-  final queue = <Directory>[];
-
-  try {
-    final canonical = await root.resolveSymbolicLinks();
-    visited.add(canonical);
-    queue.add(Directory(canonical));
-  } on FileSystemException {
-    queue.add(root);
-  }
+  final queue = <Directory>[root];
 
   while (queue.isNotEmpty) {
     final dir = queue.removeLast();
+    final key = await _canonicalDirectory(dir) ?? dir.path;
+    if (!visited.add(key)) continue;
     try {
       await for (final entity in dir.list(followLinks: false)) {
         if (entity is Link) {
@@ -292,13 +291,13 @@ Future<_CollectedFiles> _collectEpubFiles(Directory root) async {
           if (target == null) continue;
           final type = await FileSystemEntity.type(target);
           if (type == FileSystemEntityType.directory) {
-            if (visited.add(target)) queue.add(Directory(target));
+            queue.add(Directory(target));
           } else if (type == FileSystemEntityType.file &&
               target.toLowerCase().endsWith('.epub')) {
             results.add(target);
           }
         } else if (entity is Directory) {
-          if (visited.add(entity.path)) queue.add(entity);
+          queue.add(entity);
         } else if (entity is File &&
             entity.path.toLowerCase().endsWith('.epub')) {
           results.add(entity.path);
@@ -315,6 +314,14 @@ Future<_CollectedFiles> _collectEpubFiles(Directory root) async {
     unreadable,
     permissionDenied,
   );
+}
+
+Future<String?> _canonicalDirectory(Directory dir) async {
+  try {
+    return await dir.resolveSymbolicLinks();
+  } on FileSystemException {
+    return null;
+  }
 }
 
 Future<String?> _linkTarget(Link link) async {

@@ -197,4 +197,14 @@ void main() {
     expect(scan.books, hasLength(1));
     expect(scan.books.single.title, 'Old Book');
   });
+
+  test('keeps the library root spelling when the root is a symlink', () async {
+    final real = Directory(p.join(tmp.path, 'real'))..createSync();
+    await EpubFixture.write(real, epub2Entries(), name: 'a.epub');
+    final link = Link(p.join(tmp.path, 'library'))..createSync(real.path);
+
+    final scan = await scanFolderForBooks(link.path);
+
+    expect(scan.books.single.path, p.join(link.path, 'a.epub'));
+  });
 }
