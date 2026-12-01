@@ -716,6 +716,17 @@ void main() {
       },
     );
 
+    test('drops CSS system colours from background shorthands', () {
+      final html = stripBookThemeCss(
+        '<style>p { background: Canvas url(pic.png) no-repeat center; '
+        'background-color: WindowText }</style>',
+      );
+
+      expect(html, contains('background: url(pic.png) no-repeat center'));
+      expect(html, isNot(contains('Canvas')));
+      expect(html, isNot(contains('WindowText')));
+    });
+
     test('strips rules after statement-form at-rules', () {
       final html = stripBookThemeCss(
         '<style>@charset "utf-8"; '

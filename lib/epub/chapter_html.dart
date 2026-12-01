@@ -1066,12 +1066,61 @@ final _backgroundNamedColor = RegExp(
   caseSensitive: false,
 );
 
+/// CSS system colours (`Canvas`, `WindowText`, ...) may appear in a
+/// shorthand and would repaint the page, so they are dropped like any other
+/// colour. The deprecated CSS2 names are still found in older EPUBs.
+const _backgroundSystemColors = <String>{
+  'accentcolor',
+  'accentcolortext',
+  'activetext',
+  'buttonborder',
+  'buttonface',
+  'buttontext',
+  'canvas',
+  'canvastext',
+  'field',
+  'fieldtext',
+  'graytext',
+  'highlight',
+  'highlighttext',
+  'linktext',
+  'mark',
+  'marktext',
+  'selecteditem',
+  'selecteditemtext',
+  'visitedtext',
+  'activeborder',
+  'activecaption',
+  'appworkspace',
+  'background',
+  'buttonhighlight',
+  'buttonshadow',
+  'captiontext',
+  'inactiveborder',
+  'inactivecaption',
+  'inactivecaptiontext',
+  'infobackground',
+  'infotext',
+  'menu',
+  'menutext',
+  'scrollbar',
+  'threeddarkshadow',
+  'threedface',
+  'threedhighlight',
+  'threedlightshadow',
+  'threedshadow',
+  'window',
+  'windowframe',
+  'windowtext',
+};
+
 bool _isBackgroundColorToken(String token) {
   if (token.startsWith('#')) {
     return RegExp(r'^#[0-9a-f]{3,8}$', caseSensitive: false).hasMatch(token);
   }
   return _backgroundColorFunction.hasMatch(token) ||
-      _backgroundNamedColor.hasMatch(token);
+      _backgroundNamedColor.hasMatch(token) ||
+      _backgroundSystemColors.contains(token.toLowerCase());
 }
 
 /// Emits the `background` shorthand without any colour, so a publisher's
