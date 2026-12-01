@@ -197,6 +197,22 @@ class _CachedCover {
   final String? path;
 }
 
+/// The largest cover, in pixels, that is worth decoding. A broken or hostile
+/// book can declare a 50,000 × 50,000 cover; decoding it would need gigabytes
+/// and may get the whole app killed, so the header is checked first.
+const int _maxCoverPixels = 40 * 1000 * 1000;
+
+/// Whether [bytes] describe a cover small enough to decode.
+///
+/// Only the header is parsed, so this is cheap even for absurd dimensions.
+@visibleForTesting
+bool coverImageFitsBudget(List<int> bytes) {
+  final data = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+  final info = img.findDecoderForData(data)?.startDecode(data);
+  if (info == null || info.width <= 0 || info.height <= 0) return false;
+  return info.width * info.height <= _maxCoverPixels;
+}
+
 /// Runs in an isolate: decode, orient, resize and re-encode the cover.
 bool _renderThumbnail({
   required List<int> bytes,
@@ -204,9 +220,9 @@ bool _renderThumbnail({
   required int width,
 }) {
   try {
-    final decoded = img.decodeImage(
-      bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
-    );
+    final data = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    if (!coverImageFitsBudget(data)) return false;
+    final decoded = img.decodeImage(data);
     if (decoded == null) return false;
     final oriented = img.bakeOrientation(decoded);
     final resized = oriented.width <= width

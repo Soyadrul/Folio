@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio/library/cover_service.dart';
@@ -12,6 +13,22 @@ List<int> coverBytes({int width = 600, int height = 900, int shade = 120}) {
   final image = img.Image(width: width, height: height);
   img.fill(image, color: img.ColorRgb8(shade, 80, 40));
   return img.encodeJpg(image, quality: 88);
+}
+
+/// A valid 24-bit BMP header claiming 50,000 × 50,000 pixels. Decoding it
+/// would need 7.5 GB, so the header must be rejected before allocation.
+List<int> hugeBmpHeader() {
+  final data = ByteData(54);
+  data.setUint8(0, 0x42);
+  data.setUint8(1, 0x4D);
+  data.setUint32(2, 54, Endian.little);
+  data.setUint32(10, 54, Endian.little);
+  data.setUint32(14, 40, Endian.little);
+  data.setInt32(18, 50000, Endian.little);
+  data.setInt32(22, 50000, Endian.little);
+  data.setUint16(26, 1, Endian.little);
+  data.setUint16(28, 24, Endian.little);
+  return data.buffer.asUint8List();
 }
 
 void main() {
@@ -123,6 +140,26 @@ void main() {
   test('returns null for a corrupt cover image', () async {
     final file = await writeWithCover(<int>[1, 2, 3, 4]);
     expect(await service().thumbnailFor(bookFor(file)), isNull);
+  });
+
+  test('the budget guard rejects an oversized header without decoding', () {
+    expect(coverImageFitsBudget(hugeBmpHeader()), isFalse);
+    expect(coverImageFitsBudget(coverBytes()), isTrue);
+    expect(coverImageFitsBudget(const [1, 2, 3, 4]), isFalse);
+  });
+
+  test('a cover above the pixel budget gets the no-cover marker', () async {
+    final book = bookFor(
+      await writeWithCover(hugeBmpHeader(), name: 'huge.epub'),
+    );
+
+    expect(await service().thumbnailFor(book), isNull);
+
+    final markers = coverCache
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.none'));
+    expect(markers, hasLength(1));
   });
 
   test('returns null for a corrupt book', () async {
