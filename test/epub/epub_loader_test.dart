@@ -331,6 +331,30 @@ void main() {
       final book = await loader().load(file.path);
       expect(book.coverImagePath, endsWith('OEBPS/images/My Cover.png'));
     });
+
+    test('a nav-only linear spine still opens every chapter', () async {
+      final opf = epub3Opf.replaceFirst(
+        '  <spine>\n'
+            '    <itemref idref="ch1"/>\n'
+            '    <itemref idref="ch2"/>\n'
+            '  </spine>',
+        '  <spine>\n'
+            '    <itemref idref="nav" linear="no"/>\n'
+            '    <itemref idref="ch1" linear="no"/>\n'
+            '    <itemref idref="ch2" linear="no"/>\n'
+            '  </spine>',
+      );
+      final file = await EpubFixture.write(tmp, epub3Entries(opf: opf));
+
+      final book = await loader().load(file.path);
+
+      expect(book.chapters.map((c) => c.href), [
+        'nav.xhtml',
+        'text/ch1.xhtml',
+        'text/ch2.xhtml',
+      ]);
+      expect(book.auxiliaryDocuments, isEmpty);
+    });
   });
 
   group('cache', () {

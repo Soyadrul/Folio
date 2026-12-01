@@ -716,6 +716,11 @@ class EpubLoader {
           })
         >[];
     final seenSpinePaths = <String>{};
+    // Whether the publisher declared at least one itemref as linear. The nav
+    // document is forced into the reading flow below, but it must not count as
+    // the only linear item: a book that marks every itemref `linear="no"` would
+    // then open with just its contents page and the real chapters demoted.
+    var anyDeclaredLinear = false;
     for (final itemref in _allElements(spine, 'itemref')) {
       final idref = _attribute(itemref, 'idref');
       if (idref == null) continue;
@@ -739,9 +744,10 @@ class EpubLoader {
       final isNavigation = epubManifestProperties(
         item.properties,
       ).contains('nav');
-      final linear =
-          isNavigation ||
+      final declaredLinear =
           (_attribute(itemref, 'linear') ?? '').toLowerCase() != 'no';
+      if (declaredLinear) anyDeclaredLinear = true;
+      final linear = isNavigation || declaredLinear;
       spineDocuments.add((
         item: item,
         relPath: resolved.path!,
@@ -751,7 +757,7 @@ class EpubLoader {
       ));
     }
 
-    final hasLinearSpineItem = spineDocuments.any((d) => d.linear);
+    final hasLinearSpineItem = anyDeclaredLinear;
     final orderedDocuments =
         <
           ({
