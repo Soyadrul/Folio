@@ -213,4 +213,57 @@ void main() {
     expect(scan.books, hasLength(1));
     expect(scan.books.single.path, p.join(link.path, 'a.epub'));
   });
+
+  test(
+    'a folder link under a symlinked root keeps the root spelling',
+    () async {
+      final realRoot = Directory(p.join(tmp.path, 'real_root'))..createSync();
+      final real = Directory(p.join(realRoot.path, 'real'))..createSync();
+      await EpubFixture.write(real, epub2Entries(), name: 'book.epub');
+      Link(p.join(realRoot.path, 'link')).createSync(real.path);
+      final spelled = Link(p.join(tmp.path, 'spelled_root'))
+        ..createSync(realRoot.path);
+
+      final scan = await scanFolderForBooks(spelled.path);
+
+      expect(scan.books.map((book) => book.path), [
+        p.join(spelled.path, 'real', 'book.epub'),
+      ]);
+    },
+  );
+
+  test(
+    'a folder reached only through a link keeps the root spelling',
+    () async {
+      // Which spelling the previous test sees first depends on the order the
+      // file system lists `real` and `link`. Here the folder can be entered but
+      // not listed directly, so the link is the only way in and the result no
+      // longer depends on that order.
+      final realRoot = Directory(p.join(tmp.path, 'real_root'))..createSync();
+      final locked = Directory(p.join(realRoot.path, 'locked'))..createSync();
+      final real = Directory(p.join(locked.path, 'real'))..createSync();
+      await EpubFixture.write(real, epub2Entries(), name: 'book.epub');
+      Link(p.join(realRoot.path, 'link')).createSync(real.path);
+      final spelled = Link(p.join(tmp.path, 'spelled_root'))
+        ..createSync(realRoot.path);
+      Process.runSync('chmod', ['111', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+      var listable = true;
+      try {
+        locked.listSync();
+      } on FileSystemException {
+        listable = false;
+      }
+      if (listable) {
+        markTestSkipped('file permissions are not enforced');
+        return;
+      }
+
+      final scan = await scanFolderForBooks(spelled.path);
+
+      expect(scan.books.map((book) => book.path), [
+        p.join(spelled.path, 'locked', 'real', 'book.epub'),
+      ]);
+    },
+  );
 }

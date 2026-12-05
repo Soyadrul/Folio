@@ -309,12 +309,28 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   );
                   if (confirmed != true) return;
-                  await ref
-                      .read(cacheServiceProvider)
-                      .clear(keepBookPaths: {?keepBookPath});
+                  // Every reader on the stack keeps its book, not only the
+                  // one that opened Settings.
+                  final keep = {
+                    ?keepBookPath,
+                    ...ref.read(openBookRegistryProvider).paths,
+                  };
+                  var cleared = true;
+                  try {
+                    await ref
+                        .read(cacheServiceProvider)
+                        .clear(keepBookPaths: keep);
+                  } catch (error) {
+                    cleared = false;
+                    debugPrint('Folio: could not clear the cache: $error');
+                  }
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Cache cleared')),
+                    SnackBar(
+                      content: Text(
+                        cleared ? 'Cache cleared' : 'Could not clear the cache',
+                      ),
+                    ),
                   );
                 },
               ),

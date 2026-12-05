@@ -463,7 +463,9 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
       'head': content.webStyleHtml,
       'bodyClass': content.bodyClass,
       'bodyStyle': content.bodyStyle,
+      'bodyId': content.bodyId,
       'language': content.language,
+      'direction': content.direction,
       'hasPrev': widget.document.previousReadingIndex(index) != null,
       'hasNext': widget.document.nextReadingIndex(index) != null,
       'progress': progress,
@@ -610,6 +612,11 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
       );
       return;
     }
+    // History is recorded only once the link is known to open, like the
+    // Linux reader does. Recording it in JavaScript on every click left a
+    // Back entry for refused links (images, missing files), so Back did
+    // nothing the first time it was pressed.
+    await pushHistory();
     await loadChapter(chapter.index, progress: 0, element: link.fragment);
   }
 

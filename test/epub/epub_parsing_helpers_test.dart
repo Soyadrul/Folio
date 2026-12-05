@@ -43,6 +43,48 @@ void main() {
     test('falls back to malformed UTF-8 instead of throwing', () {
       expect(decodeEpubText([0x41, 0xFF, 0x42]), contains('A'));
     });
+
+    test('honours an ISO-8859-1 XML declaration', () {
+      final bytes = latin1.encode(
+        '<?xml version="1.0" encoding="ISO-8859-1"?><t>città</t>',
+      );
+      expect(decodeEpubText(bytes), contains('città'));
+    });
+
+    test('decodes Windows-1252 punctuation from a meta charset', () {
+      final bytes = <int>[
+        ...ascii.encode(
+          '<html><head><meta http-equiv="Content-Type" '
+          'content="text/html; charset=windows-1252"/></head><body>',
+        ),
+        0x93, ...ascii.encode('caf'), 0xE9, 0x94, 0x96, // “café”–
+        ...ascii.encode('</body></html>'),
+      ];
+      expect(decodeEpubText(bytes), contains('\u201Ccafé\u201D\u2013'));
+    });
+
+    test('a legacy label on real UTF-8 still decodes as UTF-8', () {
+      final bytes = utf8.encode(
+        '<?xml version="1.0" encoding="iso-8859-1"?><t>città</t>',
+      );
+      expect(decodeEpubText(bytes), contains('città'));
+    });
+
+    test('a stylesheet @charset is honoured', () {
+      final bytes = latin1.encode(
+        '@charset "iso-8859-1"; p::after{content:"é"}',
+      );
+      expect(decodeEpubText(bytes), contains('"é"'));
+    });
+
+    test('an unknown declared encoding keeps the UTF-8 fallback', () {
+      final bytes = [
+        ...ascii.encode('<?xml version="1.0" encoding="koi8-r"?><t>'),
+        0xFF,
+        ...ascii.encode('</t>'),
+      ];
+      expect(decodeEpubText(bytes), contains('\uFFFD'));
+    });
   });
 
   group('chapterTitleFromHtml', () {

@@ -53,6 +53,39 @@ void main() {
       expect(c.bodyHtml, contains('href="https://example.com"'));
     });
 
+    test('keeps the writing direction and the body id', () {
+      final c = rewrite(
+        '<html dir="rtl"><body id="b"><p>سلام</p></body></html>',
+      );
+      expect(c.direction, 'rtl');
+      expect(c.bodyId, 'b');
+    });
+
+    test('the body direction wins over the document direction', () {
+      expect(
+        rewrite(
+          '<html dir="rtl"><body dir="ltr"><p>x</p></body></html>',
+        ).direction,
+        'ltr',
+      );
+      expect(
+        rewrite('<html><body dir="RTL"><p>x</p></body></html>').direction,
+        'rtl',
+      );
+      expect(rewrite('<p>x</p>').direction, isNull);
+      expect(
+        rewrite('<html dir="auto"><body><p>x</p></body></html>').direction,
+        isNull,
+      );
+    });
+
+    test('a body id cannot shadow the reader shell', () {
+      expect(
+        rewrite('<html><body id="folio-content"><p>x</p></body></html>').bodyId,
+        isNull,
+      );
+    });
+
     test('keeps the chapter language for hyphenation', () {
       final c = rewrite(
         '<html lang="it-IT" xml:lang="it-IT"><body><p>ciao</p></body></html>',
@@ -452,6 +485,30 @@ void main() {
       );
     });
 
+    test('the body id is treated as the chapter scope', () {
+      expect(
+        scopeBookCss('#b p { color: red }', scope, rootId: 'b'),
+        '$scope p{ color: red }',
+      );
+      expect(
+        scopeBookCss('body#b { color: red }', scope, rootId: 'b'),
+        '$scope{ color: red }',
+      );
+      expect(
+        scopeBookCss('#b.x { color: red }', scope, rootId: 'b'),
+        '$scope.x{ color: red }',
+      );
+      // Other ids, and the same id in another case, stay descendants.
+      expect(
+        scopeBookCss('#bb p, #B p { color: red }', scope, rootId: 'b'),
+        '$scope #bb p, $scope #B p{ color: red }',
+      );
+      expect(
+        scopeBookCss('BODY #b p { color: red }', scope, rootId: 'b'),
+        '$scope p{ color: red }',
+      );
+    });
+
     test('scopes every rule in a selector list', () {
       final scoped = scopeBookCss('p, .note { color: red }', scope);
       expect(scoped, contains('$scope p'));
@@ -498,6 +555,34 @@ void main() {
 
     tearDown(() async {
       await tmp.delete(recursive: true);
+    });
+
+    test('a UTF-16 linked stylesheet is decoded, not garbled', () async {
+      final styleDir = Directory(p.join(tmp.path, 'OEBPS', 'style'))
+        ..createSync(recursive: true);
+      final bytes = <int>[0xFF, 0xFE];
+      for (final unit in 'p.note { color: red; }'.codeUnits) {
+        bytes.addAll([unit & 0xFF, unit >> 8]);
+      }
+      final cssFile = File(p.join(styleDir.path, 'book.css'))
+        ..writeAsBytesSync(bytes);
+
+      final prepared = await prepareChapterStyles(
+        ChapterContent(
+          bodyHtml: '<p class="note">x</p>',
+          headHtml: '<link rel="stylesheet" href="${Uri.file(cssFile.path)}"/>',
+          missingResources: [],
+        ),
+        chapterIndex: 2,
+        chapterPath: 'OEBPS/text/ch1.xhtml',
+        bookRoot: tmp.path,
+        resolver: HrefResolver(['OEBPS/style/book.css']),
+      );
+
+      expect(
+        prepared.webStyleHtml,
+        contains('.folio-chapter[data-folio-index="2"] p.note{ color: red; }'),
+      );
     });
 
     test('inlines a linked stylesheet and scopes it to the chapter', () async {
@@ -715,6 +800,17 @@ void main() {
         expect(html, isNot(contains('#fff')));
       },
     );
+
+    test('a keyword font size with a line height keeps bold and italic', () {
+      final html = stripBookThemeCss(
+        '<style>p { font: italic bold large/1.5 Georgia }</style>',
+      );
+
+      expect(html, contains('font-style: italic'));
+      expect(html, contains('font-weight: bold'));
+      expect(html, isNot(contains('Georgia')));
+      expect(html, isNot(contains('large')));
+    });
 
     test('drops CSS system colours from background shorthands', () {
       final html = stripBookThemeCss(

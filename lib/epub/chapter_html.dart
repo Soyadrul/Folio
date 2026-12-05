@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +5,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:path/path.dart' as p;
 
+import 'epub_text.dart';
 import 'href_resolver.dart';
 
 /// One chapter prepared for the WebView shell.
@@ -18,7 +18,9 @@ class ChapterContent {
     this.bookStyleHtml = '',
     this.bodyClass,
     this.bodyStyle,
+    this.bodyId,
     this.language,
+    this.direction,
   });
 
   /// Inner HTML of the chapter's `<body>`.
@@ -47,8 +49,16 @@ class ChapterContent {
   final String? bodyClass;
   final String? bodyStyle;
 
+  /// `id` of the chapter's `<body>`. The reader's chapter `<section>` stands
+  /// in for the body, so it carries the id for `body#id` rules and links.
+  final String? bodyId;
+
   /// `lang`/`xml:lang` of the chapter, used for hyphenation.
   final String? language;
+
+  /// `ltr` or `rtl` from the chapter's `dir` attribute, if it declares one.
+  /// Without it Arabic, Hebrew, Persian and Urdu books render left-to-right.
+  final String? direction;
 }
 
 /// Rewrites a chapter so a WebView can load it from the extraction folder.
@@ -347,6 +357,7 @@ ChapterContent rewriteChapterHtml(
   }
 
   final language = _chapterLanguage(document, body);
+  final bodyId = body.attributes['id']?.trim();
 
   return ChapterContent(
     bodyHtml: body.innerHtml,
@@ -355,7 +366,13 @@ ChapterContent rewriteChapterHtml(
     missingResources: missing,
     bodyClass: body.attributes['class'],
     bodyStyle: body.attributes['style'],
+    // `folio-` ids belong to the reader shell; the shell looks its own
+    // elements up by id, so a book must not be able to shadow them.
+    bodyId: bodyId == null || bodyId.isEmpty || bodyId.startsWith('folio-')
+        ? null
+        : bodyId,
     language: language,
+    direction: _chapterDirection(document, body),
   );
 }
 
@@ -496,6 +513,19 @@ String? _chapterLanguage(Document document, Element body) {
   return null;
 }
 
+/// Reads `dir` from the body, falling back to the document element.
+///
+/// The body is checked first because it is the closer ancestor of the text:
+/// `<html dir="ltr"><body dir="rtl">` is a right-to-left chapter. `auto` and
+/// unknown values are ignored, which leaves the reader's left-to-right default.
+String? _chapterDirection(Document document, Element body) {
+  for (final element in [body, document.documentElement]) {
+    final value = element?.attributes['dir']?.trim().toLowerCase();
+    if (value == 'rtl' || value == 'ltr') return value;
+  }
+  return null;
+}
+
 String _rewriteCssUrls(
   String css, {
   required String chapterPath,
@@ -586,7 +616,7 @@ Future<ChapterContent> prepareChapterStyles(
     );
     if (cleaned.trim().isEmpty) return;
     rawCss.add(cleaned);
-    scopedCss.add(scopeBookCss(cleaned, scope));
+    scopedCss.add(scopeBookCss(cleaned, scope, rootId: content.bodyId));
   }
 
   for (final element in head.querySelectorAll('style')) {
@@ -605,7 +635,9 @@ Future<ChapterContent> prepareChapterStyles(
     if (local == null) continue;
     try {
       final bytes = await File(local.path).readAsBytes();
-      final css = utf8.decode(bytes, allowMalformed: true);
+      // Like every other book file: a UTF-16 stylesheet (with its BOM) or a
+      // legacy `@charset` must not be read as UTF-8.
+      final css = decodeEpubText(bytes);
       final relPath = p
           .relative(local.path, from: bookRoot)
           .replaceAll('\\', '/');
@@ -630,12 +662,18 @@ Future<ChapterContent> prepareChapterStyles(
     missingResources: content.missingResources,
     bodyClass: content.bodyClass,
     bodyStyle: content.bodyStyle,
+    bodyId: content.bodyId,
     language: content.language,
+    direction: content.direction,
   );
 }
 
 /// Rewrites every selector in [css] so it only matches inside [scope].
-String scopeBookCss(String css, String scope) {
+///
+/// [rootId] is the `id` of the chapter's `<body>`. The scope element replaces
+/// the body, so `#rootId p` is treated like `body p`; scoped as an ordinary id
+/// it would look for a descendant of the section and match nothing.
+String scopeBookCss(String css, String scope, {String? rootId}) {
   final output = StringBuffer();
   var index = 0;
   while (index < css.length) {
@@ -679,31 +717,31 @@ String scopeBookCss(String css, String scope) {
         '@starting-style',
       };
       if (nested.contains(name)) {
-        output.write('$prelude{${scopeBookCss(body, scope)}}');
+        output.write('$prelude{${scopeBookCss(body, scope, rootId: rootId)}}');
       } else {
         // @font-face, @keyframes, @page, ... are not selectors.
         output.write('$prelude{$body}');
       }
     } else {
-      output.write('${_scopeSelectorList(prelude, scope)}{$body}');
+      output.write('${_scopeSelectorList(prelude, scope, rootId)}{$body}');
     }
     index = close + 1;
   }
   return output.toString();
 }
 
-String _scopeSelectorList(String selectors, String scope) {
+String _scopeSelectorList(String selectors, String scope, [String? rootId]) {
   return _splitTopLevel(selectors, ',')
-      .map((selector) => _scopeSelector(selector, scope))
+      .map((selector) => _scopeSelector(selector, scope, rootId))
       .where((selector) => selector.isNotEmpty)
       .join(', ');
 }
 
-String _scopeSelector(String raw, String scope) {
+String _scopeSelector(String raw, String scope, [String? rootId]) {
   final selector = raw.trim();
   if (selector.isEmpty) return '';
   if (selector.startsWith(scope)) return selector;
-  final replaced = _replaceRootSelector(selector, scope);
+  final replaced = _replaceRootSelector(selector, scope, rootId);
   if (replaced.startsWith(scope)) return replaced;
   if (replaced.startsWith('>') ||
       replaced.startsWith('+') ||
@@ -719,15 +757,24 @@ String _scopeSelector(String raw, String scope) {
 /// the scope element; a descendant selector (`html body p`, `body > .note`)
 /// becomes a descendant of the scope. Collapsing the two would make rules
 /// like `body .note` style the chapter section itself instead of the note.
-String _replaceRootSelector(String selector, String scope) {
+String _replaceRootSelector(String selector, String scope, [String? rootId]) {
   var rest = selector;
   var matched = false;
   var descendant = false;
+  final rootPattern = RegExp(
+    r'^(?:html|body|:root)(?=$|[\s>+~.#:\[])',
+    caseSensitive: false,
+  );
+  // A leading `#rootId` names the body, which the scope element replaces. CSS
+  // ids are case-sensitive, unlike the element names above.
+  final idPattern = rootId == null
+      ? null
+      : RegExp(
+          '^#${RegExp.escape(rootId)}'
+          r'(?=$|[\s>+~.#:\[])',
+        );
   while (true) {
-    final match = RegExp(
-      r'^(?:html|body|:root)(?=$|[\s>+~.#:\[])',
-      caseSensitive: false,
-    ).firstMatch(rest);
+    final match = rootPattern.firstMatch(rest) ?? idPattern?.firstMatch(rest);
     if (match == null) break;
     matched = true;
     var remainder = rest.substring(match.end);
@@ -1027,7 +1074,9 @@ bool _isFontSize(String token) {
         'xxx-large',
         'smaller',
         'larger',
-      }.contains(token) ||
+        // The keyword check also needs the part before `/line-height`:
+        // `large/1.5` is a size, and missing it dropped the whole shorthand.
+      }.contains(size) ||
       token.startsWith('calc(') ||
       token.startsWith('min(') ||
       token.startsWith('max(') ||

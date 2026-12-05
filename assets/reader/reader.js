@@ -46,6 +46,10 @@
     pending: null,
     missing: [],
     history: [],
+    // The last position reported to Dart, and the copy of it taken when a
+    // resize burst starts. See `onResize`.
+    position: null,
+    resizeAnchor: null,
   };
 
   const viewport = () => document.getElementById('folio-viewport');
@@ -385,12 +389,22 @@
     if (state.index < 0) return;
     state.lastReport = Date.now();
     state.progressTimer = 0;
-    post('progress', {
+    // While a resize is waiting to be restored the layout shows the old
+    // scroll offset against the new page size. Reporting it would make Dart
+    // save a position several pages away from the text the reader was on.
+    if (state.resizeAnchor) return;
+    const position = {
       chapterIndex: state.index,
       progress: chapterProgress(),
+      element: visibleElementId(),
+    };
+    state.position = position;
+    post('progress', {
+      chapterIndex: position.chapterIndex,
+      progress: position.progress,
       page: displayPage(),
       pages: state.pages,
-      element: visibleElementId(),
+      element: position.element,
     });
   }
 
@@ -463,7 +477,12 @@
       computeLayout();
       reportProgress(true);
     } else {
-      scroller().scrollTop = entry.scrollTop;
+      // Chapters above may have been prepended or trimmed since the entry was
+      // recorded, which moves every offset. Restore inside the chapter; the
+      // absolute offset is only a fallback if the chapter is not on the page.
+      if (!scrollToChapterPosition(entry.chapterIndex, entry.progress, null)) {
+        scroller().scrollTop = entry.scrollTop;
+      }
       reportProgress(true);
     }
   }
@@ -630,6 +649,35 @@
     }
   }
 
+  function findIdIn(scope, id) {
+    if (!scope || !id || id.indexOf('folio-') === 0) return null;
+    return (
+      Array.prototype.slice
+        .call(scope.querySelectorAll('[id]'))
+        .find(function (el) {
+          return el.id === id;
+        }) || null
+    );
+  }
+
+  // Scroll mode keeps up to three chapters in one column, and appending,
+  // prepending, trimming or reflowing them moves every offset. A position is
+  // therefore restored relative to its own chapter rather than as an absolute
+  // `scrollTop`. Returns false when that chapter is not on the page.
+  function scrollToChapterPosition(index, progress, element) {
+    const section = sectionFor(index);
+    if (!section) return false;
+    const target = findIdIn(section, element);
+    if (target) {
+      target.scrollIntoView({ block: 'start', behavior: 'auto' });
+      return true;
+    }
+    const p = clamp(Number(progress) || 0, 0, 1);
+    const range = Math.max(0, section.offsetHeight - viewportSize().height);
+    scroller().scrollTop = section.offsetTop + p * range;
+    return true;
+  }
+
   function goToProgress(progress, element) {
     const p = clamp(Number(progress) || 0, 0, 1);
     if (element && element.indexOf('folio-') !== 0) {
@@ -680,6 +728,10 @@
     state.page = isBook() ? 0 : 1;
     state.pages = 1;
     state.lastNeed = null;
+    // A new chapter restores its own position; a resize that started before
+    // it must not move it back to the previous chapter's anchor.
+    state.position = null;
+    state.resizeAnchor = null;
   }
 
   function makeSection(payload) {
@@ -691,6 +743,14 @@
     if (payload.bodyClass) el.className += ' ' + payload.bodyClass;
     if (payload.bodyStyle) el.setAttribute('style', payload.bodyStyle);
     if (payload.language) el.setAttribute('lang', payload.language);
+    // The section stands in for the chapter's <body>, so it takes the body's
+    // writing direction (right-to-left books) and id (`body#id` rules).
+    if (payload.direction === 'rtl' || payload.direction === 'ltr') {
+      el.setAttribute('dir', payload.direction);
+    }
+    if (payload.bodyId && String(payload.bodyId).indexOf('folio-') !== 0) {
+      el.id = String(payload.bodyId);
+    }
     el.innerHTML = payload.html;
     return el;
   }
@@ -747,7 +807,9 @@
       html: '',
       bodyClass: payload.bodyClass,
       bodyStyle: payload.bodyStyle,
+      bodyId: payload.bodyId,
       language: payload.language,
+      direction: payload.direction,
       hasPrev: payload.hasPrev,
       hasNext: payload.hasNext,
     });
@@ -1206,9 +1268,10 @@
       return;
     }
     event.preventDefault();
-    if (href.indexOf('file:') === 0) pushHistory();
     // Every non-fragment link is reported: Dart opens local files and shows a
-    // message for web, mailto and tel links instead of failing silently.
+    // message for web, mailto and tel links instead of failing silently. Dart
+    // calls `pushHistory` itself once it knows the link opens a chapter; a
+    // refused link must not leave a Back entry that goes nowhere.
     post('link', { href: href });
   }
 
@@ -1245,11 +1308,47 @@
     }
   }
 
+  // Rotation, split-screen and a foldable unfolding resize the WebView in
+  // place (the activity handles those config changes itself). The old
+  // `scrollLeft`/`scrollTop` then points at a different place in the reflowed
+  // text: in Book mode it is no longer a multiple of the page width, so two
+  // half-pages showed until the next turn. The position from before the burst
+  // is restored instead, by anchor or chapter-relative progress, once the
+  // events stop.
+  let resizeTimer = 0;
   function onResize() {
     invalidateLayout();
     // Books that size text with viewport units need a fresh measurement.
     sections().forEach(normalizeSectionScale);
-    relayout(80);
+    // Only the first event of a burst may capture the position: later events
+    // (and scroll events the browser fires while clamping the offset) already
+    // see the misaligned layout.
+    if (!state.resizeAnchor && state.position) {
+      state.resizeAnchor = state.position;
+    }
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(restoreAfterResize, 120);
+  }
+
+  function restoreAfterResize() {
+    resizeTimer = 0;
+    const anchor = state.resizeAnchor;
+    state.resizeAnchor = null;
+    clearTimeout(layoutTimer);
+    if (!anchor || !sectionFor(anchor.chapterIndex)) {
+      computeLayout();
+      if (isBook()) alignBookPage();
+      return;
+    }
+    if (isBook()) {
+      computeLayout();
+      // Both branches end on a page boundary: an anchor is snapped with
+      // `alignBookPage`, and a progress restore scrolls to a whole page.
+      goToProgress(anchor.progress, anchor.element);
+      return;
+    }
+    scrollToChapterPosition(anchor.chapterIndex, anchor.progress, anchor.element);
+    computeLayout();
   }
 
   window.folio = {

@@ -56,6 +56,16 @@ void main() {
     expect(source, contains('.part'));
   });
 
+  test('only Dart prunes expired incoming copies', () {
+    final source = File(
+      'android/app/src/main/kotlin/com/github/Soyadrul/Folio/MainActivity.kt',
+    ).readAsStringSync();
+    // The Dart prune also deletes the positions saved under a removed copy.
+    // A Kotlin prune by age runs first and leaves those positions behind.
+    expect(source, isNot(contains('lastModified() < cutoff')));
+    expect(source, contains('entry.name.endsWith(".part")'));
+  });
+
   test('publishing fails when signing secrets are missing', () {
     final workflow = File(
       '.github/workflows/build-release.yml',

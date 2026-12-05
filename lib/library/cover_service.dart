@@ -39,6 +39,16 @@ class CoverService {
   final Map<String, _CachedCover> _memo = {};
   final Map<String, Future<String?>> _inFlight = {};
 
+  /// Bumped by [clearCache]. A build that started before a clear must not
+  /// write a `.none` marker or a memo entry afterwards: the clear can delete
+  /// its thumbnail mid-way, and that is not a property of the book.
+  int _generation = 0;
+
+  /// Notifies after [clearCache], so cards on screen ask for their cover
+  /// again instead of pointing at a deleted thumbnail.
+  Listenable get cleared => _cleared;
+  final ValueNotifier<int> _cleared = ValueNotifier(0);
+
   Future<Directory> _root() async {
     final injected = _cacheRoot;
     if (injected != null) return injected;
@@ -81,14 +91,19 @@ class CoverService {
     final running = _inFlight[book.path];
     if (running != null) return running;
 
-    final future = _build(bookPath: book.path, destination: destination);
+    final generation = _generation;
+    final future = _build(
+      bookPath: book.path,
+      destination: destination,
+      generation: generation,
+    );
     _inFlight[book.path] = future;
     try {
       final result = await future;
       // Only a real thumbnail is safe to remember. A null can mean "this book
       // has no cover" (the `.none` marker covers that case on disk) or a
       // temporary storage/isolate failure that must be retried next time.
-      if (result != null) {
+      if (result != null && generation == _generation) {
         _memo[book.path] = _CachedCover(signature, result);
       }
       return result;
@@ -115,6 +130,7 @@ class CoverService {
   Future<String?> _build({
     required String bookPath,
     required String destination,
+    required int generation,
   }) async {
     // A zero-byte sidecar records "this book has no usable cover", so opening
     // the same folder again does not unzip and decode it every time.
@@ -137,6 +153,9 @@ class CoverService {
         final cover = await Isolate.run(() => readEpubCoverStrict(bookPath));
         if (cover == null) return false;
         await Directory(p.dirname(destination)).create(recursive: true);
+        // Storage errors while writing the thumbnail are thrown from the
+        // isolate and land in the catch below; only `false` means the image
+        // itself is unusable.
         return Isolate.run(
           () => _renderThumbnail(
             bytes: cover.bytes,
@@ -145,11 +164,17 @@ class CoverService {
           ),
         );
       });
-      if (rendered && await File(destination).exists()) return destination;
+      if (rendered) {
+        if (await File(destination).exists()) return destination;
+        // The thumbnail was written and then removed, e.g. by "Clear cache"
+        // while the grid was still loading. Try again next time.
+        return null;
+      }
       // Reaching this point means the EPUB was read successfully. Either it
       // has no cover or the image bytes are not decodable; both are stable
-      // properties of this file, so remembering the answer is safe.
-      await _writeMissingMarker(missingMarker);
+      // properties of this file, so remembering the answer is safe, unless
+      // the cache was cleared meanwhile.
+      if (generation == _generation) await _writeMissingMarker(missingMarker);
       return null;
     } catch (e) {
       // Storage, isolate and memory failures are temporary. Writing `.none`
@@ -185,9 +210,27 @@ class CoverService {
 
   /// Deletes every generated thumbnail (used when the cache is cleared).
   Future<void> clearCache() async {
+    _generation++;
     _memo.clear();
-    final root = await _root();
-    if (await root.exists()) await root.delete(recursive: true);
+    try {
+      final root = await _root();
+      if (!await root.exists()) return;
+      try {
+        await root.delete(recursive: true);
+      } on FileSystemException {
+        // One locked or unreadable entry must not keep every other
+        // thumbnail; delete what can be deleted.
+        await for (final entity in root.list(followLinks: false)) {
+          try {
+            await entity.delete(recursive: true);
+          } on FileSystemException {
+            // Left for the age-based prune.
+          }
+        }
+      }
+    } finally {
+      _cleared.value = _generation;
+    }
   }
 }
 
@@ -214,11 +257,17 @@ bool coverImageFitsBudget(List<int> bytes) {
 }
 
 /// Runs in an isolate: decode, orient, resize and re-encode the cover.
+///
+/// Returns false only when the image cannot be decoded, which is a stable
+/// property of the book. A failure to write the thumbnail (disk full, the
+/// cache folder deleted by "Clear cache") is thrown instead: catching it here
+/// made the caller store a permanent "no cover" marker for a temporary error.
 bool _renderThumbnail({
   required List<int> bytes,
   required String destinationPath,
   required int width,
 }) {
+  final List<int> encoded;
   try {
     final data = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
     if (!coverImageFitsBudget(data)) return false;
@@ -228,14 +277,23 @@ bool _renderThumbnail({
     final resized = oriented.width <= width
         ? oriented
         : img.copyResize(oriented, width: width);
-    final encoded = img.encodeJpg(resized, quality: 82);
-    final temporary = File('$destinationPath.tmp');
-    temporary.writeAsBytesSync(encoded, flush: true);
-    temporary.renameSync(destinationPath);
-    return true;
+    encoded = img.encodeJpg(resized, quality: 82);
   } catch (_) {
     return false;
   }
+  final temporary = File('$destinationPath.tmp');
+  try {
+    temporary.writeAsBytesSync(encoded, flush: true);
+    temporary.renameSync(destinationPath);
+  } catch (_) {
+    try {
+      if (temporary.existsSync()) temporary.deleteSync();
+    } catch (_) {
+      // Cache maintenance removes a leftover temporary file later.
+    }
+    rethrow;
+  }
+  return true;
 }
 
 final coverServiceProvider = Provider<CoverService>((ref) => CoverService());

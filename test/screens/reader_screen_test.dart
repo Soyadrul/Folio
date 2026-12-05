@@ -504,6 +504,78 @@ void main() {
     expect(saved.lastProgress, closeTo(0.9, 0.0001));
   });
 
+  testWidgets('position saves reach the library only when the reader closes', (
+    tester,
+  ) async {
+    final book = Book(path: epub.path, title: 'Old Book', author: 'Jane Doe');
+    final loader = EpubLoader(cacheRoot: Directory(p.join(tmp.path, 'cache')));
+    final container = ProviderContainer(
+      overrides: [libraryProvider.overrideWith(() => _SeededLibrary(book))],
+    );
+    addTearDown(container.dispose);
+    var libraryChanges = 0;
+    container.listen(libraryProvider, (_, _) => libraryChanges++);
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: buildLightTheme(),
+            home: ReaderScreen(book: book, loader: loader),
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    });
+    await tester.pump();
+    libraryChanges = 0;
+
+    final state = tester.state<ReaderScreenState>(find.byType(ReaderScreen));
+    final callbacks = state.createCallbacks();
+    // Each event lands outside the 500 ms throttle, so each one is saved.
+    for (final progress in [0.2, 0.4, 0.6]) {
+      callbacks.onProgress!(
+        ReaderProgressEvent(
+          chapterIndex: 0,
+          progress: progress,
+          page: 1,
+          pages: 3,
+          element: null,
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 600)),
+      );
+      await tester.pump();
+    }
+    expect(libraryChanges, 0, reason: 'the home grid must not rebuild');
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString('folio_reading_position:${epub.path}'),
+      contains('0.6'),
+      reason: 'the position is still written to disk',
+    );
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const _LibraryHome(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(libraryChanges, 1);
+    expect(
+      container.read(libraryProvider).books.single.lastProgress,
+      closeTo(0.6, 0.0001),
+    );
+  });
+
   testWidgets('closing the reader before the book loads does not throw', (
     tester,
   ) async {

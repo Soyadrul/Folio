@@ -271,11 +271,7 @@ class AppSettings {
     fontSize: _number(json['fontSize'], 18.0, minFontSize, maxFontSize),
     fontFamily: _fontFamily(json['fontFamily']),
     lineHeight: _number(json['lineHeight'], 1.5, minLineHeight, maxLineHeight),
-    textAlign: _enumValue(
-      TextAlign.values,
-      json['textAlign'],
-      TextAlign.justify,
-    ),
+    textAlign: _textAlign(json['textAlign']),
     hyphenation: _bool(json['hyphenation'], true),
     marginHorizontal: _number(
       json['marginHorizontal'],
@@ -344,6 +340,19 @@ class AppSettings {
     }
     if (raw is int && raw >= 0 && raw < values.length) return values[raw];
     return fallback;
+  }
+
+  /// Settings offers only Left, Justify and Right. Any other saved value
+  /// (from a hand-edited or restored preference) left no option selected and
+  /// disabled the hyphenation switch. `start`/`end` keep their meaning for
+  /// left-to-right text; everything else falls back to the default.
+  static TextAlign _textAlign(Object? raw) {
+    final value = _enumValue(TextAlign.values, raw, TextAlign.justify);
+    return switch (value) {
+      TextAlign.left || TextAlign.start => TextAlign.left,
+      TextAlign.right || TextAlign.end => TextAlign.right,
+      _ => TextAlign.justify,
+    };
   }
 
   static ReadingMode _readingMode(Object? raw) {

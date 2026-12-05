@@ -273,6 +273,96 @@ void main() {
     expect(coverList(coversRoot), isEmpty);
     expect(epubRoot.existsSync() && epubRoot.listSync().isNotEmpty, isFalse);
   });
+
+  Future<void> clearFromSettings(WidgetTester tester) async {
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('clear-cache')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('clear-cache')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('clear-cache')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Clear'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a failed Clear cache is reported instead of thrown', (
+    tester,
+  ) async {
+    final service = _RecordingCacheService(fail: true);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [cacheServiceProvider.overrideWithValue(service)],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const SettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await clearFromSettings(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Could not clear the cache'), findsOneWidget);
+    expect(find.text('Cache cleared'), findsNothing);
+  });
+
+  testWidgets('Clear cache keeps the book of every open reader', (
+    tester,
+  ) async {
+    final service = _RecordingCacheService();
+    final openBooks = OpenBookRegistry()
+      ..open('/books/below.epub')
+      ..open('/books/top.epub');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          cacheServiceProvider.overrideWithValue(service),
+          openBookRegistryProvider.overrideWithValue(openBooks),
+        ],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          home: const SettingsScreen(keepBookPath: '/books/top.epub'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await clearFromSettings(tester);
+
+    expect(service.kept, {'/books/below.epub', '/books/top.epub'});
+    expect(find.text('Cache cleared'), findsOneWidget);
+  });
+
+  test('the open-book registry counts a book opened twice', () {
+    final registry = OpenBookRegistry()
+      ..open('/a.epub')
+      ..open('/a.epub')
+      ..open('/b.epub');
+    registry.close('/a.epub');
+    expect(registry.paths, {'/a.epub', '/b.epub'});
+    registry
+      ..close('/a.epub')
+      ..close('/b.epub')
+      ..close('/never-opened.epub');
+    expect(registry.paths, isEmpty);
+  });
+}
+
+class _RecordingCacheService extends CacheService {
+  _RecordingCacheService({this.fail = false});
+
+  final bool fail;
+  Set<String>? kept;
+
+  @override
+  Future<void> clear({Set<String> keepBookPaths = const {}}) async {
+    kept = keepBookPaths;
+    if (fail) throw const FileSystemException('Permission denied');
+  }
 }
 
 List<File> coverList(Directory root) => root.existsSync()

@@ -373,6 +373,29 @@ void main() {
       expect(sentinel.existsSync(), isTrue);
     });
 
+    test(
+      'reuses the cache when the container is stored in lower case',
+      () async {
+        final entries = epub2Entries();
+        entries['meta-inf/container.xml'] = entries.remove(
+          'META-INF/container.xml',
+        )!;
+        final file = await EpubFixture.write(tmp, entries);
+        final l = loader();
+        final first = await l.load(file.path);
+        final sentinel = File(p.join(first.cacheDir, 'sentinel.txt'));
+        await sentinel.writeAsString('keep me');
+
+        final second = await l.load(file.path);
+        expect(second.title, first.title);
+        expect(
+          sentinel.existsSync(),
+          isTrue,
+          reason: 'an unchanged book must not be extracted again',
+        );
+      },
+    );
+
     test('re-extracts when size or mtime changes', () async {
       final file = await EpubFixture.write(tmp, epub2Entries());
       final l = loader();

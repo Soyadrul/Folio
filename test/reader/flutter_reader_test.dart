@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -118,6 +119,56 @@ void main() {
     await _pumpFrames(tester, 3);
 
     expect(changes, [1, 0]);
+  });
+
+  testWidgets('a mouse wheel at a chapter edge crosses to the next chapter', (
+    tester,
+  ) async {
+    final document = _FakeDocument([_longBody(), _longBody(), _longBody()]);
+    final changes = <int>[];
+    final controller = ReaderContentController();
+
+    await _pumpReader(
+      tester,
+      _readerApp(
+        document: document,
+        controller: controller,
+        changes: changes,
+        initialChapter: 1,
+      ),
+    );
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 600)),
+    );
+
+    final center = tester.getCenter(find.byType(FlutterReader));
+    // Pointer-scroll signals are clamped by the Scrollable and never produce
+    // an OverscrollNotification, so only the wheel handling can move on.
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(position: center, scrollDelta: const Offset(0, 100)),
+    );
+    // A second notch of the same flick must not skip another chapter.
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(position: center, scrollDelta: const Offset(0, 100)),
+    );
+    await _pumpFrames(tester, 3);
+    expect(changes, [1, 2]);
+
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 600)),
+    );
+    final top = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    expect(top.position.pixels, 0);
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(position: center, scrollDelta: const Offset(0, -100)),
+    );
+    await _pumpFrames(tester, 3);
+    expect(changes, [1, 2, 1]);
   });
 
   testWidgets('a load requested while another runs is queued, not dropped', (

@@ -338,7 +338,7 @@ class EpubLoader {
             data['size'] == stat.size &&
             data['mtime'] == stat.modified.millisecondsSinceEpoch &&
             data['path'] == absolute &&
-            await File(p.join(dir.path, 'META-INF', 'container.xml')).exists();
+            await _cachedContainer(dir, data['container']).exists();
       } catch (_) {
         reusable = false;
       }
@@ -356,6 +356,46 @@ class EpubLoader {
     );
     document._runIsolated = _isolateRunner;
     return document;
+  }
+
+  /// The container file a cache marker vouches for.
+  ///
+  /// Extraction keeps the archive's own spelling, and the parser finds the
+  /// container case-insensitively, so `meta-inf/container.xml` is a valid
+  /// book. Checking only the canonical spelling on a case-sensitive file
+  /// system made such books re-extract on every open. Markers written before
+  /// the spelling was recorded fall back to the canonical name.
+  static File _cachedContainer(Directory dir, Object? recorded) {
+    if (recorded is String && recorded.isNotEmpty) {
+      final path = p.normalize(p.joinAll([dir.path, ...recorded.split('/')]));
+      // The marker lives in the app's cache, but never trust it to point
+      // outside the extraction folder.
+      if (p.isWithin(dir.path, path)) return File(path);
+    }
+    return File(p.join(dir.path, 'META-INF', 'container.xml'));
+  }
+
+  /// Finds `META-INF/container.xml` in [dir] in any letter case and returns
+  /// its path relative to [dir] with `/` separators, or null when the book
+  /// has none.
+  static Future<String?> _findExtractedContainer(Directory dir) async {
+    try {
+      await for (final folder in dir.list(followLinks: false)) {
+        if (folder is! Directory) continue;
+        final folderName = p.basename(folder.path);
+        if (folderName.toLowerCase() != 'meta-inf') continue;
+        await for (final entry in folder.list(followLinks: false)) {
+          if (entry is! File) continue;
+          final name = p.basename(entry.path);
+          if (name.toLowerCase() == 'container.xml') {
+            return '$folderName/$name';
+          }
+        }
+      }
+    } on FileSystemException {
+      // Reuse then falls back to the canonical spelling.
+    }
+    return null;
   }
 
   /// Extracts into a sibling folder and renames it into place, so a crash or a
@@ -383,11 +423,13 @@ class EpubLoader {
           maxEntries: maxEntries,
         ),
       );
+      final container = await _findExtractedContainer(temp);
       await File(p.join(temp.path, '.folio-cache.json')).writeAsString(
         jsonEncode({
           'path': absolute,
           'size': stat.size,
           'mtime': stat.modified.millisecondsSinceEpoch,
+          'container': ?container,
         }),
         flush: true,
       );
@@ -468,8 +510,13 @@ class EpubLoader {
         .map((path) => p.normalize(p.absolute(path)))
         .toSet();
     if (keep.isEmpty) {
-      await root.delete(recursive: true);
-      return;
+      try {
+        await root.delete(recursive: true);
+        return;
+      } on FileSystemException {
+        // Something inside could not be removed. Fall through and delete
+        // what can be deleted, one book at a time.
+      }
     }
     try {
       await for (final entity in root.list(followLinks: false)) {

@@ -292,7 +292,13 @@ Future<_CollectedFiles> _collectEpubFiles(Directory root) async {
           if (target == null) continue;
           final type = await FileSystemEntity.type(target);
           if (type == FileSystemEntityType.directory) {
-            queue.add(Directory(target));
+            // Queue a folder link in the root's spelling too. Queued as its
+            // real path, the books inside were listed under either spelling
+            // depending on whether the link or the folder itself was listed
+            // first, and a change of spelling loses the saved position.
+            queue.add(
+              Directory(_spellingUnderRoot(target, canonicalRoot, root.path)),
+            );
           } else if (type == FileSystemEntityType.file &&
               target.toLowerCase().endsWith('.epub')) {
             // A book link under a symlinked root resolves to its real path;

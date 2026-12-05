@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -31,9 +32,15 @@ class EpubCover {
 Future<EpubCover?> readEpubCover(String filePath) =>
     _readEpubCover(filePath, strict: false);
 
-/// Like [readEpubCover], but throws when the file or its container cannot be
-/// read at all. Callers use this to distinguish "this book has no cover" from
-/// "this read failed", which must not be remembered as a permanent answer.
+/// Like [readEpubCover], but throws when the read failed for a reason that can
+/// go away (the file is missing or unreadable, an I/O error, memory). Callers
+/// use this to distinguish "this book has no cover" from "this read failed",
+/// which must not be remembered as a permanent answer.
+///
+/// A file that is not a ZIP, has no container, or has a malformed package is
+/// a stable property of that file version, so it returns null like a book
+/// without a cover. Throwing for those made the library unzip and parse such
+/// a book again every time its card was built.
 Future<EpubCover?> readEpubCoverStrict(String filePath) =>
     _readEpubCover(filePath, strict: true);
 
@@ -44,18 +51,18 @@ Future<EpubCover?> _readEpubCover(
   final InputFileStream input;
   try {
     input = InputFileStream(filePath);
-  } catch (_) {
+  } catch (error) {
     // A missing or unreadable file opens no stream to close.
-    if (strict) rethrow;
+    if (strict && _isTemporaryFailure(error)) rethrow;
     return null;
   }
 
   final Archive archive;
   try {
     archive = ZipDecoder().decodeStream(input);
-  } catch (_) {
+  } catch (error) {
     await input.close();
-    if (strict) rethrow;
+    if (strict && _isTemporaryFailure(error)) rethrow;
     return null;
   }
 
@@ -98,12 +105,7 @@ EpubCover? _readCoverFromArchive(
 
   try {
     final containerEntry = entry('META-INF/container.xml');
-    if (containerEntry == null) {
-      if (strict) {
-        throw const FormatException('EPUB has no META-INF/container.xml');
-      }
-      return null;
-    }
+    if (containerEntry == null) return null;
     final container = XmlDocument.parse(
       _text(containerEntry.readBytes() ?? const []),
     );
@@ -222,12 +224,18 @@ EpubCover? _readCoverFromArchive(
     final bytes = coverEntry.readBytes();
     if (bytes == null || bytes.isEmpty) return null;
     return EpubCover(entryName: coverPath, bytes: bytes);
-  } catch (_) {
+  } catch (error) {
     // A damaged container/package/cover must not stop the library scan.
-    if (strict) rethrow;
+    if (strict && _isTemporaryFailure(error)) rethrow;
     return null;
   }
 }
+
+/// Errors that say nothing about the book itself: the file could not be read
+/// right now, or the process ran out of memory. Format errors (not a ZIP,
+/// invalid XML, a truncated entry) are stable for the same file version.
+bool _isTemporaryFailure(Object error) =>
+    error is IOException || error is OutOfMemoryError;
 
 String? _firstImageIn(
   String relPath,

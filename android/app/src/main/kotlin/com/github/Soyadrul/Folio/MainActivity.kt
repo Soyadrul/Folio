@@ -119,15 +119,16 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        // Only interrupted `.part` copies are removed here; nothing is copied
+        // before Dart calls `ready`, so none of them can still be in progress.
+        // Expired copies are left to Dart's `pruneIncomingFiles`, which also
+        // deletes the reading positions saved under their paths. Deleting
+        // them here first meant those positions were never cleaned up.
         Thread {
             val incoming = File(cacheDir, "incoming")
             val entries = incoming.listFiles() ?: return@Thread
-            val cutoff = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
             for (entry in entries) {
-                if (!entry.isFile) continue
-                if (entry.name.endsWith(".part") || entry.lastModified() < cutoff) {
-                    entry.delete()
-                }
+                if (entry.isFile && entry.name.endsWith(".part")) entry.delete()
             }
         }.start()
     }

@@ -60,6 +60,29 @@ void main() {
     expect(fileImage.file.path, '/covers/second.jpg');
   });
 
+  testWidgets('clearing the cover cache makes the card ask again', (
+    tester,
+  ) async {
+    final service = _CountingCoverService(
+      Directory(
+        '${Directory.systemTemp.path}/folio-book-card-missing-'
+        '${DateTime.now().microsecondsSinceEpoch}',
+      ),
+    );
+    const book = Book(path: '/books/cover.epub', title: 'Cover', author: 'A');
+
+    await tester.pumpWidget(_app(book, service));
+    await tester.pump();
+    expect(service.requests, 1);
+    expect(find.byType(Image), findsOneWidget);
+
+    await tester.runAsync(service.clearCache);
+    await tester.pump();
+
+    expect(service.requests, 2, reason: 'the deleted thumbnail is rebuilt');
+    expect(find.byType(Image), findsOneWidget);
+  });
+
   testWidgets('the progress strip shows overall book progress', (tester) async {
     final service = _PendingCoverService();
     const book = Book(
@@ -131,6 +154,18 @@ class _PendingCoverService extends CoverService {
 
   void complete(String path, String? thumbnail) {
     _pending[path]?.complete(thumbnail);
+  }
+}
+
+class _CountingCoverService extends CoverService {
+  _CountingCoverService(Directory root) : super(cacheRoot: root);
+
+  int requests = 0;
+
+  @override
+  Future<String?> thumbnailFor(Book book) async {
+    requests++;
+    return '/covers/cover.jpg';
   }
 }
 

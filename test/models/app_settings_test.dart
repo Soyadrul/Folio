@@ -107,18 +107,18 @@ void main() {
 
   test('enums are stored by name and old indexes still decode', () {
     const settings = AppSettings(
-      textAlign: TextAlign.center,
+      textAlign: TextAlign.right,
       readingMode: ReadingMode.dark,
       readerMode: ReaderMode.scroll,
     );
     final json = settings.toJson();
-    expect(json['textAlign'], 'center');
+    expect(json['textAlign'], 'right');
     expect(json['readingMode'], 'dark');
     expect(json['readerMode'], 'scroll');
 
     expect(
       AppSettings.fromJson(const {
-        'textAlign': 'center',
+        'textAlign': 'right',
         'readingMode': 'dark',
         'readerMode': 'scroll',
       }),
@@ -126,11 +126,23 @@ void main() {
     );
     expect(
       AppSettings.fromJson({
-        'textAlign': TextAlign.center.index,
+        'textAlign': TextAlign.right.index,
         'readerMode': ReaderMode.scroll.index,
       }).textAlign,
-      TextAlign.center,
+      TextAlign.right,
     );
+  });
+
+  test('only alignments offered by Settings are restored', () {
+    TextAlign decode(Object raw) =>
+        AppSettings.fromJson({'textAlign': raw}).textAlign;
+
+    expect(decode('center'), TextAlign.justify);
+    expect(decode(TextAlign.center.index), TextAlign.justify);
+    expect(decode('start'), TextAlign.left);
+    expect(decode('end'), TextAlign.right);
+    expect(decode('left'), TextAlign.left);
+    expect(decode('justify'), TextAlign.justify);
   });
 
   test('settings that differ in any field are not equal', () {

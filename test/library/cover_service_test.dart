@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio/library/cover_service.dart';
 import 'package:folio/models/book.dart';
@@ -178,19 +180,107 @@ void main() {
     expect(File(path).existsSync(), isFalse);
   });
 
+  List<File> markers() => coverCache.existsSync()
+      ? coverCache
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((file) => file.path.endsWith('.none'))
+            .toList()
+      : const <File>[];
+
+  /// Permission bits do not stop root, so tests that rely on them are
+  /// skipped there instead of passing for the wrong reason.
+  bool permissionsAreEnforced(Directory scratch) {
+    if (Platform.isWindows) return false;
+    final probe = Directory(p.join(scratch.path, 'probe'))..createSync();
+    Process.runSync('chmod', ['555', probe.path]);
+    try {
+      File(p.join(probe.path, 'x')).writeAsStringSync('x');
+      return false;
+    } on FileSystemException {
+      return true;
+    } finally {
+      Process.runSync('chmod', ['755', probe.path]);
+      probe.deleteSync(recursive: true);
+    }
+  }
+
   test('a temporary read failure does not leave a permanent marker', () async {
-    final broken = File(p.join(tmp.path, 'temporarily-broken.epub'));
+    if (!permissionsAreEnforced(tmp)) {
+      markTestSkipped('file permissions are not enforced');
+      return;
+    }
+    final book = bookFor(await writeWithCover(coverBytes()));
+    Process.runSync('chmod', ['000', book.path]);
+    addTearDown(() => Process.runSync('chmod', ['644', book.path]));
+
+    final covers = service();
+    expect(await covers.thumbnailFor(book), isNull);
+    expect(markers(), isEmpty);
+
+    Process.runSync('chmod', ['644', book.path]);
+    expect(await covers.thumbnailFor(book), isNotNull);
+  });
+
+  test('a file that is not a ZIP is remembered as having no cover', () async {
+    final broken = File(p.join(tmp.path, 'not-a-zip.epub'));
     await broken.writeAsBytes([1, 2, 3, 4]);
 
     expect(await service().thumbnailFor(bookFor(broken)), isNull);
+    expect(markers(), hasLength(1));
+  });
 
-    final markers = coverCache.existsSync()
-        ? coverCache
-              .listSync(recursive: true)
-              .whereType<File>()
-              .where((file) => file.path.endsWith('.none'))
-        : const <File>[];
-    expect(markers, isEmpty);
+  test('a malformed package is not read again on every visit', () async {
+    final file = await EpubFixture.write(tmp, <String, Object>{
+      ...epub2Entries(opf: '<package><metadata>'),
+    }, name: 'bad-opf.epub');
+    final book = bookFor(file);
+
+    // The marker is what stops the next card build from unzipping and
+    // parsing the book again.
+    expect(await service().thumbnailFor(book), isNull);
+    expect(markers(), hasLength(1));
+  });
+
+  test('a thumbnail that cannot be written leaves no marker', () async {
+    final book = bookFor(await writeWithCover(coverBytes()));
+    final stat = await File(book.path).stat();
+    final key = sha1
+        .convert(
+          utf8.encode(
+            '${p.normalize(p.absolute(book.path))}|'
+            '${stat.size}:${stat.modified.millisecondsSinceEpoch}|v1',
+          ),
+        )
+        .toString();
+    // A directory where the thumbnail goes makes the final rename fail while
+    // the folder stays writable: the same path as a full disk or a folder
+    // removed mid-write, with the cover itself perfectly decodable.
+    final blocker = Directory(p.join(coverCache.path, '$key.jpg'));
+    await blocker.create(recursive: true);
+
+    final covers = service();
+    expect(await covers.thumbnailFor(book), isNull);
+    expect(markers(), isEmpty);
+
+    await blocker.delete();
+    final path = await covers.thumbnailFor(book);
+    expect(path, isNotNull);
+    expect(File(path!).existsSync(), isTrue);
+  });
+
+  test('clearing the cache during a build never marks the book', () async {
+    final book = bookFor(await writeWithCover(coverBytes()));
+    final covers = service();
+
+    final building = covers.thumbnailFor(book);
+    await covers.clearCache();
+    await building;
+
+    expect(markers(), isEmpty);
+    final path = await covers.thumbnailFor(book);
+    expect(path, isNotNull);
+    expect(File(path!).existsSync(), isTrue);
   });
 
   test('a readable book without a cover does leave a marker', () async {

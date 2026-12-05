@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../epub/epub.dart';
+import '../library/cache_service.dart';
 import '../models/app_settings.dart';
 import '../models/book.dart';
 import '../providers/library_provider.dart';
@@ -75,6 +76,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// have to read `ref`, which Riverpod forbids once unmounting starts.
   late final LibraryNotifier _library;
   late final SettingsNotifier _settingsNotifier;
+  late final OpenBookRegistry _openBooks;
 
   int _chapterIndex = 0;
   double _chapterProgress = 0;
@@ -109,6 +111,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _loader = widget.loader ?? EpubLoader();
     _library = ref.read(libraryProvider.notifier);
     _settingsNotifier = ref.read(settingsNotifierProvider.notifier);
+    _openBooks = ref.read(openBookRegistryProvider)..open(widget.book.path);
     _chapterIndex = widget.book.lastChapterIndex;
     _chapterProgress = widget.book.lastProgress;
     _fade = AnimationController(
@@ -134,6 +137,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // settings change made within the notifier's debounce window.
     unawaited(_settingsNotifier.flush());
     _persistPosition(force: true, deferLibraryUpdate: true);
+    _openBooks.close(widget.book.path);
     VolumeKeys.removeHandler(_onVolumeKey);
     KeepScreenOn.release(this);
     _fade.dispose();
@@ -348,29 +352,33 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final element = _element;
     final bookPath = widget.book.path;
 
-    if (deferLibraryUpdate) {
-      // The widget tree may be locked while this reader is being unmounted.
-      // Let the current frame finish before notifying the library; the disk
-      // write below is independent and still happens immediately.
-      scheduleMicrotask(() {
-        try {
-          _library.updateReadingProgress(
-            bookPath,
-            chapter,
-            progress,
-            overallProgress: overall,
-          );
-        } catch (_) {
-          // The provider container can already be gone during app teardown.
-        }
-      });
-    } else {
-      _library.updateReadingProgress(
+    // The library is only told on a forced save: when the reader closes or
+    // the app goes to the background. Every library update replaces the whole
+    // book list, and the home screen below the reader watches it, so updating
+    // it on each save (up to twice a second while scrolling) rebuilt the
+    // home screen in the background. The disk write below still happens on
+    // every save, and a library scan merges it back.
+    if (force) {
+      void updateLibrary() => _library.updateReadingProgress(
         bookPath,
         chapter,
         progress,
         overallProgress: overall,
       );
+      if (deferLibraryUpdate) {
+        // The widget tree may be locked while this reader is being unmounted.
+        // Let the current frame finish before notifying the library; the disk
+        // write below is independent and still happens immediately.
+        scheduleMicrotask(() {
+          try {
+            updateLibrary();
+          } catch (_) {
+            // The provider container can already be gone during app teardown.
+          }
+        });
+      } else {
+        updateLibrary();
+      }
     }
 
     unawaited(

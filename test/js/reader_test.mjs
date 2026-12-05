@@ -252,10 +252,17 @@ function loadReader({ deferFrames = false } = {}) {
   const getComputedStyle = (element) => ({
     fontSize: `${element._fontSize == null ? 16 : element._fontSize}px`,
   });
+  const windowListeners = new Map();
   const window = {
     innerWidth: 400,
     innerHeight: 600,
-    addEventListener() {},
+    addEventListener(type, handler) {
+      if (!windowListeners.has(type)) windowListeners.set(type, []);
+      windowListeners.get(type).push(handler);
+    },
+    dispatch(type, event) {
+      for (const handler of windowListeners.get(type) || []) handler(event);
+    },
     getComputedStyle,
     flutter_inappwebview: {
       callHandler(name, payload) {
@@ -663,6 +670,8 @@ test('goBack across chapters asks Dart to restore the previous chapter', async (
 
   reader.document.dispatch('click', clickEvent(anchor));
   assert.ok(reader.posts.some((post) => post.type === 'link'));
+  // Dart records the position once it has found the target chapter.
+  reader.folio.pushHistory();
   assert.ok(
     reader.posts.some((post) => post.type === 'history' && post.canGoBack === true)
   );
@@ -1513,4 +1522,169 @@ test('a single-page book chapter reports full progress', async () => {
   await wait(20);
 
   assert.equal(lastProgress(reader.posts).progress, 1);
+});
+
+test('a Book-mode resize keeps whole pages and the reading position', async () => {
+  const reader = loadReader();
+  reader.scroller.clientWidth = 400;
+  reader.scroller.clientHeight = 600;
+  reader.scroller._rect = { top: 0, bottom: 600, left: 0, right: 400 };
+  reader.content.scrollWidth = 4000;
+  reader.content.scrollHeight = 600;
+  reader.folio.init(defaults({ mode: 'book' }));
+  reader.folio.startChapter({ index: 0, hasPrev: false, hasNext: false });
+  reader.folio.endChapter();
+  await wait(20);
+
+  // Page 7 of 10: progress 6/9.
+  reader.folio.goToProgress(6 / 9);
+  assert.equal(reader.scroller.scrollLeft, 2400);
+  const before = lastProgress(reader.posts).progress;
+
+  // Rotate to landscape: wider pages, so the same text needs fewer of them,
+  // and the old scrollLeft is no longer a page boundary.
+  reader.scroller.clientWidth = 700;
+  reader.scroller._rect = { top: 0, bottom: 400, left: 0, right: 700 };
+  reader.content.scrollWidth = 3500;
+  reader.posts.length = 0;
+  reader.window.dispatch('resize', {});
+  // The browser clamps or keeps the old offset and reports a scroll while the
+  // burst is still running; that position must not be saved.
+  reader.scroller.dispatch('scroll', {});
+  reader.window.dispatch('resize', {});
+  await wait(200);
+
+  assert.equal(reader.scroller.scrollLeft % 700, 0, 'no half-pages');
+  const after = lastProgress(reader.posts);
+  assert.ok(after, 'the restored position is reported');
+  // 5 pages now: one page is 1/4 of the chapter.
+  assert.ok(
+    Math.abs(after.progress - before) <= 1 / 4,
+    `progress ${after.progress} stays within a page of ${before}`
+  );
+  const saved = reader.posts.filter((post) => post.type === 'progress');
+  assert.ok(
+    saved.every((post) => Math.abs(post.progress - before) <= 1 / 4),
+    'no misaligned position was reported during the burst'
+  );
+});
+
+test('a Scroll-mode resize restores the position inside its chapter', async () => {
+  const reader = loadReader();
+  reader.scroller.clientWidth = 400;
+  reader.scroller.clientHeight = 600;
+  reader.scroller.scrollHeight = 3000;
+  reader.scroller._rect = { top: 0, bottom: 600, left: 0, right: 400 };
+  reader.folio.init(defaults());
+  reader.folio.startChapter({ index: 0, hasPrev: false, hasNext: false });
+  reader.folio.endChapter();
+  placeSection(reader, 0, 0, 3000);
+  reader.scroller.scrollTop = 1200;
+  reader.folio.relayout();
+  await wait(20);
+  const before = lastProgress(reader.posts).progress;
+  assert.equal(before, 0.5);
+
+  // Wider text reflows to half the height; the old scrollTop would now be
+  // near the end of the chapter.
+  reader.scroller.clientWidth = 800;
+  reader.scroller.clientHeight = 400;
+  reader.scroller.scrollHeight = 1500;
+  placeSection(reader, 0, 0, 1500);
+  reader.window.dispatch('resize', {});
+  await wait(200);
+
+  assert.equal(reader.scroller.scrollTop, 550);
+  assert.equal(lastProgress(reader.posts).progress, 0.5);
+});
+
+test('a chapter section carries the body direction and id', () => {
+  const reader = loadReader();
+  reader.folio.init(defaults());
+  reader.folio.setChapter({
+    index: 0,
+    html: '<p>text</p>',
+    direction: 'rtl',
+    bodyId: 'b',
+    hasPrev: false,
+    hasNext: false,
+  });
+  const section = sectionsOf(reader)[0];
+  assert.equal(section.getAttribute('dir'), 'rtl');
+  assert.equal(section.id, 'b');
+
+  reader.folio.setChapter({
+    index: 1,
+    html: '<p>text</p>',
+    direction: 'sideways',
+    bodyId: 'folio-content',
+    hasPrev: true,
+    hasNext: false,
+  });
+  const next = sectionsOf(reader)[0];
+  assert.equal(next.getAttribute('dir'), null, 'unknown values are ignored');
+  assert.equal(next.id, '', 'a shell id is never reused');
+});
+
+test('a file link leaves the history to Dart', async () => {
+  const reader = loadReader();
+  reader.scroller.clientWidth = 400;
+  reader.scroller.clientHeight = 600;
+  reader.folio.init(defaults());
+  const section = addSection(reader, { index: 0 });
+  const anchor = reader.document.createElement('a');
+  anchor.setAttribute('href', 'file:///cache/book/OEBPS/images/plate.jpg');
+  section.appendChild(anchor);
+  reader.folio.relayout();
+  await wait(5);
+  reader.posts.length = 0;
+
+  reader.document.dispatch('click', clickEvent(anchor));
+
+  assert.ok(reader.posts.some((post) => post.type === 'link'));
+  assert.ok(
+    !reader.posts.some((post) => post.type === 'history'),
+    'Dart may still refuse this link'
+  );
+  reader.posts.length = 0;
+  reader.folio.goBack();
+  const history = reader.posts.filter((post) => post.type === 'history').at(-1);
+  assert.equal(history.canGoBack, false, 'nothing was recorded');
+  assert.ok(!reader.posts.some((post) => post.type === 'restore'));
+});
+
+test('Scroll-mode Back restores inside the chapter after a prepend', () => {
+  const reader = loadReader();
+  const scroller = scrollReader(reader);
+  scroller.clientHeight = 600;
+  scroller.clientWidth = 400;
+  reader.folio.init(defaults());
+
+  reader.folio.startChapter({ index: 1, hasPrev: true, hasNext: false });
+  reader.folio.endChapter();
+  placeSection(reader, 1, 0, 1800);
+  scroller.scrollHeight = 1800;
+  // Halfway through chapter 1's scroll range; the book has no ids to anchor.
+  scroller.scrollTop = 600;
+  reader.folio.pushHistory();
+
+  // Chapter 0 is prepended above, pushing chapter 1 down by 1000 px, and the
+  // reader then jumps somewhere else.
+  reader.folio.startChapter({
+    index: 0,
+    target: 'prepend',
+    hasPrev: false,
+    hasNext: true,
+  });
+  reader.folio.endChapter();
+  placeSection(reader, 0, 0, 1000);
+  placeSection(reader, 1, 1000, 1800);
+  scroller.scrollHeight = 2800;
+  scroller.scrollTop = 2200;
+
+  reader.folio.goBack();
+
+  // 1000 (chapter top) + 0.5 * (1800 - 600). The stale absolute offset, 600,
+  // would land in chapter 0.
+  assert.equal(scroller.scrollTop, 1600);
 });

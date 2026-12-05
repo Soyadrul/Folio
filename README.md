@@ -215,6 +215,11 @@ uses a native Flutter reader (`flutter_html` + `flutter_svg`) with the same
 chrome, progress contract and auto-scroll behaviour. It is deliberately
 scroll-only; Book mode does not paginate on Linux.
 
+### Right-to-left books
+A chapter's `dir="rtl"` is kept, so Arabic, Hebrew, Persian and Urdu text runs
+right-to-left on both platforms. Book mode still turns pages left-to-right: the
+OPF `page-progression-direction` is not used yet.
+
 ### Why Riverpod?
 Riverpod's `Notifier`/`NotifierProvider` shares settings and library state
 between screens without `InheritedWidget` boilerplate or `BuildContext`

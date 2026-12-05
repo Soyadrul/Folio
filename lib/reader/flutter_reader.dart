@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_html/flutter_html.dart';
@@ -317,6 +318,35 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
     return false;
   }
 
+  /// Moves to the neighbouring chapter when the mouse wheel pushes past an
+  /// edge.
+  ///
+  /// Wheel input arrives as pointer-scroll signals, which [ScrollPosition]
+  /// clamps at the edge without sending an [OverscrollNotification], so
+  /// [_onOverscroll] never saw it and a desktop reader stopped at the end of
+  /// every chapter. This listener runs before the Scrollable applies the
+  /// event, so the position checked here is the one from before the notch:
+  /// the wheel has to push once more after reaching the edge, as with a drag.
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (_restoring || _loading || !_scroll.hasClients) return;
+    final dy = event.scrollDelta.dy;
+    if (dy == 0) return;
+    // One wheel flick delivers several notches. The guard used by the
+    // auto-scroll ticker stops the notches after a crossing from skipping
+    // further chapters.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastLoadFinishedAt < _boundaryGuard.inMilliseconds) return;
+    final position = _scroll.position;
+    if (dy > 0 && position.pixels >= position.maxScrollExtent) {
+      final next = widget.document.nextReadingIndex(_chapterIndex);
+      if (next != null) _load(next);
+    } else if (dy < 0 && position.pixels <= position.minScrollExtent) {
+      final previous = widget.document.previousReadingIndex(_chapterIndex);
+      if (previous != null) _load(previous, progress: 1);
+    }
+  }
+
   /// Scroll produces dozens of notifications per second. Coalesce them into
   /// one report per [Duration(milliseconds: 120)] so the chrome's setState
   /// does not run on every pixel, while still delivering the final position.
@@ -590,79 +620,90 @@ class FlutterReaderState extends ConsumerState<FlutterReader>
       },
       child: NotificationListener<OverscrollNotification>(
         onNotification: _onOverscroll,
-        child: Scrollbar(
-          controller: _scroll,
-          child: SingleChildScrollView(
+        child: Listener(
+          onPointerSignal: _onPointerSignal,
+          child: Scrollbar(
             controller: _scroll,
-            // Leave room for the chrome: on Linux it floats over the content
-            // instead of taking part in the Scaffold layout.
-            padding: EdgeInsets.fromLTRB(
-              widget.settings.marginHorizontal,
-              56,
-              widget.settings.marginHorizontal,
-              80,
-            ),
-            child: Html(
-              anchorKey: _anchorKey,
-              data:
-                  '${stripBookThemeCss(content.bookStyleHtml)}'
-                  '${content.bodyHtml}',
-              style: {
-                'body': Style(
-                  margin: Margins.zero,
-                  padding: HtmlPaddings.zero,
-                  textAlign: widget.settings.textAlign,
-                  backgroundColor: Colors.transparent,
-                ).merge(Style.fromTextStyle(bodyStyle)),
-                'html': Style(backgroundColor: Colors.transparent),
-                'p': Style(margin: Margins.only(bottom: 10)),
-              },
-              onLinkTap: (url, attributes, element) => _openLink(url),
-              // flutter_html hands every `<a href>` tap to its anchor callback
-              // when one is supplied, so both callbacks share [_openLink]. This
-              // also replaces the library's anchor lookup, which would search
-              // for the raw, still-encoded fragment (`note%201`).
-              onAnchorTap: (url, attributes, element) => _openLink(url),
-              extensions: [
-                TagExtension(
-                  tagsToExtend: {'img'},
-                  builder: (imageContext) {
-                    final src = imageContext.attributes['src'];
-                    final uri = src == null ? null : Uri.tryParse(src);
-                    if (uri == null) return const SizedBox.shrink();
-                    if (uri.scheme == 'data') {
-                      return _buildDataImage(uri);
-                    }
-                    if (uri.scheme != 'file') {
-                      return const SizedBox.shrink();
-                    }
-                    final file = File(
-                      // `toFilePath()` rejects a non-empty fragment, and EPUBs
-                      // attach SVG views and media fragments to image sources.
-                      uri.replace(fragment: '').toFilePath(),
-                    );
-                    if (!file.existsSync()) return const SizedBox.shrink();
-                    if (p.extension(file.path).toLowerCase() == '.svg') {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: SvgPicture.file(
-                          file,
-                          fit: BoxFit.contain,
-                          placeholderBuilder: (_) => const SizedBox.shrink(),
-                        ),
-                      );
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Image.file(
-                        file,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                      ),
-                    );
+            child: SingleChildScrollView(
+              controller: _scroll,
+              // Leave room for the chrome: on Linux it floats over the content
+              // instead of taking part in the Scaffold layout.
+              padding: EdgeInsets.fromLTRB(
+                widget.settings.marginHorizontal,
+                56,
+                widget.settings.marginHorizontal,
+                80,
+              ),
+              // flutter_html ignores the body's `dir`, so a right-to-left
+              // chapter takes its direction from the surrounding widget.
+              child: Directionality(
+                textDirection: content.direction == 'rtl'
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                child: Html(
+                  anchorKey: _anchorKey,
+                  data:
+                      '${stripBookThemeCss(content.bookStyleHtml)}'
+                      '${content.bodyHtml}',
+                  style: {
+                    'body': Style(
+                      margin: Margins.zero,
+                      padding: HtmlPaddings.zero,
+                      textAlign: widget.settings.textAlign,
+                      backgroundColor: Colors.transparent,
+                    ).merge(Style.fromTextStyle(bodyStyle)),
+                    'html': Style(backgroundColor: Colors.transparent),
+                    'p': Style(margin: Margins.only(bottom: 10)),
                   },
+                  onLinkTap: (url, attributes, element) => _openLink(url),
+                  // flutter_html hands every `<a href>` tap to its anchor callback
+                  // when one is supplied, so both callbacks share [_openLink]. This
+                  // also replaces the library's anchor lookup, which would search
+                  // for the raw, still-encoded fragment (`note%201`).
+                  onAnchorTap: (url, attributes, element) => _openLink(url),
+                  extensions: [
+                    TagExtension(
+                      tagsToExtend: {'img'},
+                      builder: (imageContext) {
+                        final src = imageContext.attributes['src'];
+                        final uri = src == null ? null : Uri.tryParse(src);
+                        if (uri == null) return const SizedBox.shrink();
+                        if (uri.scheme == 'data') {
+                          return _buildDataImage(uri);
+                        }
+                        if (uri.scheme != 'file') {
+                          return const SizedBox.shrink();
+                        }
+                        final file = File(
+                          // `toFilePath()` rejects a non-empty fragment, and EPUBs
+                          // attach SVG views and media fragments to image sources.
+                          uri.replace(fragment: '').toFilePath(),
+                        );
+                        if (!file.existsSync()) return const SizedBox.shrink();
+                        if (p.extension(file.path).toLowerCase() == '.svg') {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: SvgPicture.file(
+                              file,
+                              fit: BoxFit.contain,
+                              placeholderBuilder: (_) =>
+                                  const SizedBox.shrink(),
+                            ),
+                          );
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Image.file(
+                            file,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
