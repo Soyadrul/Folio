@@ -4,12 +4,15 @@ publish_to: none
 version: 1.0.0+1
 
 environment:
-  sdk: '>=3.11.0 <4.0.0'
-  flutter: '>=3.38.4'
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.1'
 
 dependencies:
   flutter:
     sdk: flutter
+  # Material widgets. `package:flutter/material.dart` is deprecated since
+  # Flutter 3.47; the library now ships as this package.
+  material_ui: ^1.12.0
 
   # ── EPUB parsing / rendering ────────────────────────────────────────────────
   # Native HTML widget used by the Linux reader; Android renders through the
@@ -40,7 +43,8 @@ dependencies:
   shared_preferences: ^2.3.5
 
   # ── Fonts ───────────────────────────────────────────────────────────────────
-  google_fonts: ^8.0.2
+  # 9.x builds its text themes from material_ui, matching the app's widgets.
+  google_fonts: ^9.0.0
 
   # ── Path utilities ──────────────────────────────────────────────────────────
   path: ^1.9.1

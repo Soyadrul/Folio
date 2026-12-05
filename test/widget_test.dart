@@ -1,8 +1,8 @@
 // This is a basic Flutter widget test.
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:folio/main.dart';
 import 'package:folio/models/app_settings.dart';

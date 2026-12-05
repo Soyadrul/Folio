@@ -105,8 +105,8 @@ Folio/
 
 | Tool | Minimum version |
 |---|---|
-| Flutter SDK | 3.38.4 (CI pins 3.47.7) |
-| Dart SDK | 3.11.0 |
+| Flutter SDK | 3.50.1 (CI pins 3.50.1) |
+| Dart SDK | 3.14.0 |
 | Android SDK | Build tools and platform required by the installed Flutter; Java/Kotlin 21 for release builds |
 | CMake | 3.13 (Linux only) |
 | GTK3 dev headers | `libgtk-3-dev` (Linux only) |
@@ -182,6 +182,7 @@ acceptance checklist.
 
 | Package | Purpose |
 |---|---|
+| `material_ui` | Material widgets (replaces the deprecated `package:flutter/material.dart`) |
 | `flutter_inappwebview` | Android WebView that renders chapters with `assets/reader` |
 | `flutter_html` | Native HTML rendering for the Linux reader |
 | `flutter_svg` | SVG images in the Linux reader |
@@ -261,7 +262,7 @@ reader assets are bundled.
 ## 🔧 Customisation Tips
 
 **Adding more fonts** – add a [Google Fonts](https://fonts.google.com/) name to
-`kAvailableFonts` in `lib/utils/theme_utils.dart`, bundle its TTF in
+`kAvailableFonts` in `lib/models/app_settings.dart`, bundle its TTF in
 `assets/google_fonts/` (name it `<FamilyWithoutSpaces>-<Variant>.ttf`, because
 `google_fonts` looks the asset up by the family name with spaces removed), and
 add the matching WOFF2 faces to

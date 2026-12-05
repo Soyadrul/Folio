@@ -179,7 +179,7 @@ jobs:
     - name: Set up Flutter SDK
       uses: subosito/flutter-action@v2
       with:
-        flutter-version: '3.47.7'
+        flutter-version: '3.50.1'
         channel: 'stable'
         cache: true
 
@@ -336,7 +336,7 @@ jobs:
     - name: Set up Flutter SDK
       uses: subosito/flutter-action@v2
       with:
-        flutter-version: '3.47.7'
+        flutter-version: '3.50.1'
         channel: 'stable'
         cache: true  # Cache Flutter SDK between runs
 

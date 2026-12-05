@@ -21,10 +21,10 @@ import '../models/book.dart';
 /// new thumbnail, while an unchanged one is reused forever.
 class CoverService {
   CoverService({
-    Directory? cacheRoot,
+    this._cacheRoot,
     this.thumbnailWidth = 300,
     this.maxConcurrent = 2,
-  }) : _cacheRoot = cacheRoot;
+  });
 
   final Directory? _cacheRoot;
   final int thumbnailWidth;

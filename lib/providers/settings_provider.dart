@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_settings.dart';
@@ -46,7 +46,7 @@ final settingsNotifierProvider =
     });
 
 class SettingsNotifier extends Notifier<AppSettings> {
-  SettingsNotifier({AppSettings? initial}) : _initial = initial;
+  SettingsNotifier({this._initial});
 
   final AppSettings? _initial;
   bool _edited = false;

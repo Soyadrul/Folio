@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +12,7 @@ import 'package:folio/epub/href_resolver.dart';
 import 'package:folio/models/app_settings.dart';
 import 'package:folio/reader/flutter_reader.dart';
 import 'package:folio/reader/reader_content_controller.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:folio/reader/webview_reader.dart'
     show ReaderCallbacks, ReaderProgressEvent;
 import 'package:path/path.dart' as p;

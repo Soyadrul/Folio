@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The four display modes available in the reader.
 enum ReadingMode { auto, light, dark, sepia }

@@ -252,13 +252,12 @@ class EpubDocument {
 /// modification time, so a changed book is extracted again.
 class EpubLoader {
   EpubLoader({
-    Directory? cacheRoot,
+    this._cacheRoot,
     this.beforeReplace,
     EpubIsolateRunner? isolateRunner,
     this.maxExtractBytes = defaultMaxExtractBytes,
     this.maxExtractEntries = defaultMaxExtractEntries,
-  }) : _cacheRoot = cacheRoot,
-       _isolateRunner = isolateRunner ?? runOffIsolate;
+  }) : _isolateRunner = isolateRunner ?? runOffIsolate;
 
   final Directory? _cacheRoot;
   final EpubIsolateRunner _isolateRunner;
