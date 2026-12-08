@@ -541,6 +541,32 @@
     invalidateLayout();
   }
 
+  // In Book mode the last column ends one margin short of the page boundary:
+  // `#folio-content` is shifted right by the margin and its columns are
+  // separated by two margins, so after N pages the text stops at N * width -
+  // margin. The browser clamps `scrollLeft` to that scrollable width, which
+  // left the last page of every chapter shifted right by one margin (double
+  // margin on the left, none on the right). A 1 px marker at the end of the
+  // last page makes every page boundary reachable.
+  function updatePageEnd() {
+    const scroll = scroller();
+    if (!scroll) return;
+    let marker = document.getElementById('folio-page-end');
+    if (!marker) {
+      marker = document.createElement('div');
+      marker.id = 'folio-page-end';
+      marker.setAttribute('aria-hidden', 'true');
+      scroll.appendChild(marker);
+    }
+    if (isBook()) {
+      const width = Math.max(1, viewportSize().width);
+      marker.style.display = 'block';
+      marker.style.left = state.pages * width - 1 + 'px';
+    } else {
+      marker.style.display = 'none';
+    }
+  }
+
   function computeLayout() {
     if (!content()) return;
     if (!isBook()) trimSections();
@@ -549,9 +575,11 @@
     if (isBook()) {
       const width = content().scrollWidth;
       state.pages = Math.max(1, Math.ceil(width / Math.max(1, size.width)));
+      updatePageEnd();
       const left = scroller().scrollLeft;
       state.page = clamp(Math.round(left / Math.max(1, size.width)), 0, state.pages - 1);
     } else {
+      updatePageEnd();
       const el = currentSection();
       if (el) {
         state.section = el;
@@ -613,6 +641,7 @@
     const width = Math.max(1, viewportSize().width);
     const pages = Math.max(1, Math.ceil(content().scrollWidth / width));
     state.pages = pages;
+    updatePageEnd();
     const page = clamp(Math.round(scroller().scrollLeft / width), 0, pages - 1);
     state.page = page;
     scroller().scrollLeft = page * width;
@@ -624,6 +653,7 @@
   }
 
   function nextPage() {
+    finishChapterTurn();
     if (!isBook()) {
       const size = viewportSize();
       scroller().scrollBy({ top: size.height * 0.92, behavior: 'smooth' });
@@ -637,6 +667,7 @@
   }
 
   function prevPage() {
+    finishChapterTurn();
     if (!isBook()) {
       const size = viewportSize();
       scroller().scrollBy({ top: -size.height * 0.92, behavior: 'smooth' });
@@ -732,6 +763,126 @@
     // it must not move it back to the previous chapter's anchor.
     state.position = null;
     state.resizeAnchor = null;
+  }
+
+  /* ── Chapter turns ───────────────────────────────────────────────── */
+
+  // Turning past the last (or first) page of a chapter replaces the whole
+  // document, so the smooth scroll used for other page turns has nothing to
+  // animate. Instead, the outgoing chapter is moved into an overlay that
+  // shows the page the reader was on, the incoming chapter is hidden while it
+  // loads, and both then slide by one page like a normal turn.
+  const TURN_DURATION = 300;
+  const TURN_TIMEOUT = 5000;
+  const chapterTurn = {
+    overlay: null,
+    direction: 0,
+    animations: [],
+    timer: 0,
+  };
+
+  function beginChapterTurn(direction) {
+    // A second turn that arrives before the first one started keeps the page
+    // the reader is actually looking at; the half-loaded chapter in between
+    // was never visible.
+    if (chapterTurn.overlay && chapterTurn.animations.length === 0) {
+      chapterTurn.direction = direction;
+      return;
+    }
+    finishChapterTurn();
+    const old = content();
+    const scroll = scroller();
+    const parent = viewport();
+    if (!old || !scroll || !parent || sections().length === 0) return;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'folio-turn';
+    overlay.setAttribute('aria-hidden', 'true');
+    // The outgoing chapter keeps its scoped styles until the turn ends.
+    Array.prototype.slice.call(head().children).forEach(function (style) {
+      style.remove();
+      overlay.appendChild(style);
+    });
+    // The overlay is not a scroll container, so the page offset becomes a
+    // transform. The element keeps its id so the reader's `#folio-content`
+    // rules still lay it out; the fresh element is inserted before the
+    // overlay in tree order, so `getElementById` returns the fresh one.
+    const left = scroll.scrollLeft;
+    const fresh = document.createElement('div');
+    fresh.id = 'folio-content';
+    scroll.insertBefore(fresh, old);
+    old.remove();
+    old.style.transform = 'translateX(' + -left + 'px)';
+    overlay.appendChild(old);
+    parent.appendChild(overlay);
+    // Hidden, not moved: positions measured while the chapter is restored
+    // must not include an animation offset.
+    scroll.style.opacity = '0';
+
+    chapterTurn.overlay = overlay;
+    chapterTurn.direction = direction;
+    chapterTurn.animations = [];
+    // Never leave the reader hidden if the incoming chapter is lost.
+    chapterTurn.timer = setTimeout(finishChapterTurn, TURN_TIMEOUT);
+  }
+
+  function runChapterTurn() {
+    const overlay = chapterTurn.overlay;
+    if (!overlay || chapterTurn.animations.length > 0) return;
+    const scroll = scroller();
+    scroll.style.opacity = '';
+    if (
+      !isBook() ||
+      typeof overlay.animate !== 'function' ||
+      typeof scroll.animate !== 'function'
+    ) {
+      finishChapterTurn();
+      return;
+    }
+    const width = viewportSize().width;
+    const shift = chapterTurn.direction * width;
+    const timing = { duration: TURN_DURATION, easing: 'ease-in-out' };
+    const outgoing = overlay.animate(
+      [
+        { transform: 'translateX(0px)' },
+        { transform: 'translateX(' + -shift + 'px)' },
+      ],
+      timing
+    );
+    const incoming = scroll.animate(
+      [
+        { transform: 'translateX(' + shift + 'px)' },
+        { transform: 'translateX(0px)' },
+      ],
+      timing
+    );
+    chapterTurn.animations = [outgoing, incoming];
+    incoming.onfinish = function () {
+      if (chapterTurn.overlay === overlay) finishChapterTurn();
+    };
+  }
+
+  function finishChapterTurn() {
+    const overlay = chapterTurn.overlay;
+    clearTimeout(chapterTurn.timer);
+    chapterTurn.timer = 0;
+    const animations = chapterTurn.animations;
+    chapterTurn.overlay = null;
+    chapterTurn.direction = 0;
+    chapterTurn.animations = [];
+    if (!overlay) return;
+    animations.forEach(function (animation) {
+      try {
+        animation.cancel();
+      } catch (e) {
+        /* Already finished. */
+      }
+    });
+    overlay.remove();
+    const scroll = scroller();
+    if (scroll) scroll.style.opacity = '';
+    // Element positions measured during the slide include its offset.
+    invalidateLayout();
   }
 
   function makeSection(payload) {
@@ -837,6 +988,12 @@
       state.chapterToken += 1;
       state.pending = null;
       if (state.auto.running) pauseAutoScroll();
+      const turn = Number(payload.turn) || 0;
+      if (turn !== 0 && isBook() && state.settings.pageAnimation) {
+        beginChapterTurn(turn > 0 ? 1 : -1);
+      } else {
+        finishChapterTurn();
+      }
       clearContent();
       applyHead(payload);
       const el = makeEmptySection(payload);
@@ -908,6 +1065,7 @@
           // Always leave a final progress event after the restore, so the host
           // never persists the position from before the jump.
           reportProgress(true);
+          runChapterTurn();
           if (
             state.settings.autoStart &&
             !isBook() &&
@@ -973,6 +1131,7 @@
   }
 
   function applySettings(settings) {
+    finishChapterTurn();
     invalidateLayout();
     const previousMode = state.settings.mode;
     state.settings = Object.assign({}, state.settings, settings || {});
@@ -1317,6 +1476,7 @@
   // events stop.
   let resizeTimer = 0;
   function onResize() {
+    finishChapterTurn();
     invalidateLayout();
     // Books that size text with viewport units need a fresh measurement.
     sections().forEach(normalizeSectionScale);

@@ -167,6 +167,20 @@ class Element {
   scrollIntoView() {
     if (this.onScrollIntoView) this.onScrollIntoView(this);
   }
+  // Web Animations: records the call; a test finishes it with `onfinish`.
+  animate(keyframes, timing) {
+    const animation = {
+      keyframes: JSON.parse(JSON.stringify(keyframes)),
+      timing,
+      cancelled: false,
+      onfinish: null,
+      cancel() {
+        this.cancelled = true;
+      },
+    };
+    this.animations = (this.animations || []).concat(animation);
+    return animation;
+  }
   addEventListener(type, handler) {
     if (!this._listeners.has(type)) this._listeners.set(type, []);
     this._listeners.get(type).push(handler);
@@ -1687,4 +1701,156 @@ test('Scroll-mode Back restores inside the chapter after a prepend', () => {
   // 1000 (chapter top) + 0.5 * (1800 - 600). The stale absolute offset, 600,
   // would land in chapter 0.
   assert.equal(scroller.scrollTop, 1600);
+});
+
+function bookReader(options) {
+  const reader = loadReader(options);
+  reader.scroller.clientWidth = 400;
+  reader.scroller.clientHeight = 600;
+  reader.scroller._rect = { top: 0, bottom: 600, left: 0, right: 400 };
+  reader.content.scrollHeight = 600;
+  return reader;
+}
+
+test('the last Book page can scroll to a whole page boundary', async () => {
+  const reader = bookReader();
+  // Three pages with a 16 px margin: the last column ends one margin short
+  // of 1200 px, so without a marker the browser clamps the last page.
+  reader.content.scrollWidth = 3 * 400 - 2 * 16;
+  reader.folio.init(defaults({ mode: 'book', margin: 16 }));
+  reader.folio.setChapter({ index: 0, html: '<p>text</p>', hasNext: true });
+  await wait(20);
+
+  const marker = reader.document.getElementById('folio-page-end');
+  assert.ok(marker, 'the page-end marker exists');
+  assert.equal(marker.parentElement, reader.scroller);
+  assert.equal(marker.style.display, 'block');
+  assert.equal(marker.style.left, '1199px');
+  assert.match(
+    stylesheet.match(/#folio-page-end\s*\{[^}]*\}/)[0],
+    /position:\s*absolute/
+  );
+
+  reader.folio.setSettings({ mode: 'scroll' });
+  assert.equal(marker.style.display, 'none');
+});
+
+test('turning past the last page slides to the next chapter', async () => {
+  const reader = bookReader();
+  reader.content.scrollWidth = 800;
+  reader.folio.init(defaults({ mode: 'book', pageAnimation: true }));
+  reader.folio.setChapter({
+    index: 0,
+    html: '<p>first</p>',
+    head: '<style>zero{}</style>',
+    hasNext: true,
+  });
+  await wait(20);
+  reader.folio.goToProgress(1);
+  assert.equal(reader.scroller.scrollLeft, 400);
+
+  reader.posts.length = 0;
+  reader.folio.nextPage();
+  assert.ok(reader.posts.some((post) => post.type === 'atEnd'));
+
+  reader.folio.startChapter({ index: 1, hasPrev: true, hasNext: true, turn: 1 });
+  const overlay = reader.document.getElementById('folio-turn');
+  assert.ok(overlay, 'the outgoing page is kept on screen');
+  assert.equal(overlay.parentElement, reader.viewport);
+  assert.ok(overlay.contains(reader.content), 'the old chapter moved over');
+  assert.equal(reader.content.style.transform, 'translateX(-400px)');
+  assert.equal(
+    reader.head.children.length,
+    0,
+    'the outgoing chapter styles left the head'
+  );
+  assert.ok(
+    overlay.children.some(
+      (child) => child.getAttribute('data-folio-style-for') === '0'
+    ),
+    'the outgoing chapter keeps its styles'
+  );
+  const fresh = reader.document.getElementById('folio-content');
+  assert.notEqual(fresh, reader.content);
+  assert.equal(fresh.parentElement, reader.scroller);
+  assert.equal(reader.scroller.style.opacity, '0');
+
+  reader.folio.appendChapterHtml('<p>second</p>');
+  reader.folio.endChapter();
+
+  assert.equal(reader.scroller.style.opacity, '');
+  const [incoming] = reader.scroller.animations;
+  assert.deepEqual(incoming.keyframes, [
+    { transform: 'translateX(400px)' },
+    { transform: 'translateX(0px)' },
+  ]);
+  assert.deepEqual(overlay.animations[0].keyframes, [
+    { transform: 'translateX(0px)' },
+    { transform: 'translateX(-400px)' },
+  ]);
+
+  incoming.onfinish();
+  assert.equal(reader.document.getElementById('folio-turn'), null);
+  assert.equal(fresh.parentElement, reader.scroller);
+});
+
+test('turning back slides the previous chapter in from the left', async () => {
+  const reader = bookReader();
+  reader.content.scrollWidth = 800;
+  reader.folio.init(defaults({ mode: 'book', pageAnimation: true }));
+  reader.folio.setChapter({ index: 1, html: '<p>second</p>', hasPrev: true });
+  await wait(20);
+
+  reader.folio.setChapter({ index: 0, html: '<p>first</p>', turn: -1 });
+
+  assert.deepEqual(reader.scroller.animations[0].keyframes, [
+    { transform: 'translateX(-400px)' },
+    { transform: 'translateX(0px)' },
+  ]);
+});
+
+test('a chapter turn is not animated when page animation is off', async () => {
+  const reader = bookReader();
+  reader.content.scrollWidth = 800;
+  reader.folio.init(defaults({ mode: 'book', pageAnimation: false }));
+  reader.folio.setChapter({ index: 0, html: '<p>first</p>', hasNext: true });
+  await wait(20);
+
+  reader.folio.setChapter({ index: 1, html: '<p>second</p>', turn: 1 });
+
+  assert.equal(reader.document.getElementById('folio-turn'), null);
+  assert.equal(reader.document.getElementById('folio-content'), reader.content);
+  assert.equal(reader.scroller.animations, undefined);
+});
+
+test('a jump during a chapter turn shows the new chapter at once', async () => {
+  const reader = bookReader({ deferFrames: true });
+  reader.content.scrollWidth = 800;
+  reader.folio.init(defaults({ mode: 'book', pageAnimation: true }));
+  reader.folio.setChapter({ index: 0, html: '<p>first</p>', hasNext: true });
+  reader.flushFrame();
+  reader.flushFrame();
+
+  reader.folio.setChapter({ index: 1, html: '<p>second</p>', turn: 1 });
+  assert.ok(reader.document.getElementById('folio-turn'));
+  // A TOC jump replaces the chapter before the turn's frames run.
+  reader.folio.setChapter({ index: 5, html: '<p>fifth</p>' });
+
+  assert.equal(reader.document.getElementById('folio-turn'), null);
+  assert.equal(reader.scroller.style.opacity, '');
+});
+
+test('a page turn during a chapter turn finishes the slide', async () => {
+  const reader = bookReader();
+  reader.content.scrollWidth = 800;
+  reader.folio.init(defaults({ mode: 'book', pageAnimation: true }));
+  reader.folio.setChapter({ index: 0, html: '<p>first</p>', hasNext: true });
+  await wait(20);
+  reader.folio.setChapter({ index: 1, html: '<p>second</p>', turn: 1 });
+  const [incoming] = reader.scroller.animations;
+
+  reader.folio.nextPage();
+
+  assert.equal(incoming.cancelled, true);
+  assert.equal(reader.document.getElementById('folio-turn'), null);
 });

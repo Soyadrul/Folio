@@ -305,6 +305,27 @@ body.folio-book #folio-content {
   padding: 0;
 }
 
+/* Marks the end of the last page so the browser can scroll it fully into
+   view; see `updatePageEnd` in reader.js. */
+#folio-page-end {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The outgoing page while a chapter turn slides it away; see
+   `beginChapterTurn` in reader.js. Taps fall through to the reader. */
+#folio-turn {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 /* The chapter must fragment across columns, so it keeps an automatic height;
    a fixed height would make it overflow one column instead of paginating. */
 body.folio-book .folio-chapter {

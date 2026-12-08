@@ -176,6 +176,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
   int? _pendingChapter;
   double _pendingProgress = 0;
   String? _pendingElement;
+  int _pendingTurn = 0;
   double _lastProgress = 0;
   String? _lastElement;
 
@@ -456,6 +457,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     ChapterContent content, {
     double progress = 0,
     String? element,
+    int turn = 0,
   }) {
     return {
       'index': index,
@@ -470,6 +472,9 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
       'hasNext': widget.document.nextReadingIndex(index) != null,
       'progress': progress,
       'element': element,
+      // 1 or -1 when the chapter replaces the current one because the reader
+      // turned past its last or first page, so the shell can animate the turn.
+      'turn': turn,
     };
   }
 
@@ -477,6 +482,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     int index, {
     double progress = 0,
     String? element,
+    int turn = 0,
   }) async {
     if (widget.document.documentAt(index) == null) return;
     if (_loadingChapter) {
@@ -485,6 +491,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
       _pendingChapter = index;
       _pendingProgress = progress;
       _pendingElement = element;
+      _pendingTurn = turn;
       return;
     }
     _loadingChapter = true;
@@ -517,6 +524,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         content,
         progress: progress,
         element: element,
+        turn: turn,
       );
       final bodyHtml = content.bodyHtml;
       await _transfers.enqueue(
@@ -539,13 +547,16 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
           _pendingChapter = null;
           final pendingProgress = _pendingProgress;
           final pendingElement = _pendingElement;
+          final pendingTurn = _pendingTurn;
           _pendingProgress = 0;
           _pendingElement = null;
+          _pendingTurn = 0;
           _background(
             _loadChapter(
               pending,
               progress: pendingProgress,
               element: pendingElement,
+              turn: pendingTurn,
             ),
           );
         }
@@ -650,7 +661,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         if (next == null) {
           widget.callbacks.onBoundary?.call(1);
         } else {
-          await _loadChapter(next, progress: 0);
+          await _loadChapter(next, progress: 0, turn: 1);
         }
         break;
       case 'atStart':
@@ -658,7 +669,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         if (previous == null) {
           widget.callbacks.onBoundary?.call(-1);
         } else {
-          await _loadChapter(previous, progress: 1);
+          await _loadChapter(previous, progress: 1, turn: -1);
         }
         break;
       case 'needChapter':
@@ -835,6 +846,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         _pendingChapter = null;
         _pendingProgress = 0;
         _pendingElement = null;
+        _pendingTurn = 0;
         _restoreProgress = _lastProgress;
         _restoreElement = _lastElement;
         _requestedChapter = _currentChapter;
