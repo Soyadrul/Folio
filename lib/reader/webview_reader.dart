@@ -216,6 +216,10 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
   final Map<int, ChapterContent> _chapterCache = {};
   static const _cacheLimit = 4;
 
+  /// Chapters being prepared, so a prefetch and the load that needs the same
+  /// chapter share one isolate run instead of preparing it twice.
+  final Map<int, Future<ChapterContent>> _chapterLoads = {};
+
   /// Serialises chapter transfers: JavaScript has a single chapter buffer, so
   /// two in-flight sends would interleave their chunks.
   final ChapterTransferQueue _transfers = ChapterTransferQueue();
@@ -232,6 +236,10 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     _restoreElement = widget.initialElement;
     _appliedSettings = widget.settings;
     _loadShell();
+    // Creating the platform WebView and loading the shell takes a while.
+    // Prepare the first chapter meanwhile instead of only once the shell is
+    // ready; `_loadChapter` then picks up the same future.
+    _background(_contentFor(widget.initialChapter));
   }
 
   @override
@@ -239,6 +247,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.document.filePath != widget.document.filePath) {
       _chapterCache.clear();
+      _chapterLoads.clear();
       _loadChapter(
         widget.initialChapter,
         progress: widget.initialProgress,
@@ -437,11 +446,24 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
   }
 
   Future<ChapterContent?> _contentFor(int index) async {
-    final chapter = widget.document.documentAt(index);
+    final document = widget.document;
+    final chapter = document.documentAt(index);
     if (chapter == null) return null;
     final cached = _chapterCache[index];
     if (cached != null) return cached;
-    final content = await widget.document.loadChapterContent(chapter);
+    final running = _chapterLoads[index];
+    if (running != null) return running;
+
+    final load = document.loadChapterContent(chapter);
+    _chapterLoads[index] = load;
+    final ChapterContent content;
+    try {
+      content = await load;
+    } finally {
+      if (identical(_chapterLoads[index], load)) _chapterLoads.remove(index);
+    }
+    // A chapter of the previous book must not be cached under this one.
+    if (!identical(document, widget.document)) return content;
     _chapterCache[index] = content;
     while (_chapterCache.length > _cacheLimit) {
       _chapterCache.remove(_chapterCache.keys.first);
