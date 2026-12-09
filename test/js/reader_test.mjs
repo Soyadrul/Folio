@@ -1854,3 +1854,42 @@ test('a page turn during a chapter turn finishes the slide', async () => {
   assert.equal(incoming.cancelled, true);
   assert.equal(reader.document.getElementById('folio-turn'), null);
 });
+
+test('a chapter turn lasts as long as Chromium scrolls one page', async () => {
+  const reader = bookReader();
+  reader.window.devicePixelRatio = 2.7;
+  reader.content.scrollWidth = 800;
+  reader.folio.init(defaults({ mode: 'book', pageAnimation: true }));
+  reader.folio.setChapter({ index: 0, html: '<p>first</p>', hasNext: true });
+  await wait(20);
+
+  reader.folio.setChapter({ index: 1, html: '<p>second</p>', turn: 1 });
+
+  // A 400 px page at 2.7x is 1080 device pixels: sqrt(1080) / 60 s.
+  const { timing } = reader.scroller.animations[0];
+  assert.ok(
+    Math.abs(timing.duration - (Math.sqrt(1080) / 60) * 1000) < 0.01,
+    `duration ${timing.duration}`
+  );
+  assert.equal(timing.easing, 'ease-in-out');
+});
+
+test('a chapter turn copies the measured page-turn duration', async () => {
+  const reader = bookReader();
+  reader.content.scrollWidth = 800;
+  reader.folio.init(defaults({ mode: 'book', pageAnimation: true }));
+  reader.folio.setChapter({ index: 0, html: '<p>first</p>', hasNext: true });
+  await wait(20);
+
+  // The stub jumps at once; the scroll event that reaches the target page
+  // arrives when the smooth scroll would have ended.
+  reader.folio.nextPage();
+  assert.equal(reader.scroller.scrollLeft, 400);
+  await wait(200);
+  reader.scroller.dispatch('scroll', {});
+
+  reader.folio.setChapter({ index: 1, html: '<p>second</p>', turn: 1 });
+
+  const { duration } = reader.scroller.animations[0].timing;
+  assert.ok(duration >= 195 && duration < 400, `duration ${duration}`);
+});

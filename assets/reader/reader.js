@@ -616,12 +616,59 @@
     }, delay == null ? 0 : delay);
   }
 
+  // A chapter turn slides with a Web Animation, which must last as long as
+  // the WebView's own smooth scroll between pages. Chromium times that scroll
+  // by distance (sqrt(device pixels) / 60 seconds), so a full page takes far
+  // longer than a fixed duration on a high-density screen. The estimate is
+  // replaced by the measured duration once a page turn has finished.
+  const pageTurn = {
+    measuring: null,
+    duration: 0,
+    width: 0,
+  };
+
+  function pageTurnDuration() {
+    const width = viewportSize().width;
+    if (pageTurn.duration > 0 && pageTurn.width === width) {
+      return pageTurn.duration;
+    }
+    const ratio = Number(window.devicePixelRatio) || 1;
+    return clamp((Math.sqrt(width * ratio) / 60) * 1000, 150, 1000);
+  }
+
+  function startPageTurnMeasure(left) {
+    const now = performance.now();
+    const running = pageTurn.measuring;
+    pageTurn.measuring = {
+      target: left,
+      start: now,
+      width: viewportSize().width,
+      // A turn that retargets a scroll still in flight keeps that scroll's
+      // velocity, so its duration is not the one a chapter turn should copy.
+      valid: !running || now - running.start > 1500,
+    };
+  }
+
+  function finishPageTurnMeasure() {
+    const measure = pageTurn.measuring;
+    if (!measure) return;
+    if (Math.abs(scroller().scrollLeft - measure.target) >= 1) return;
+    pageTurn.measuring = null;
+    const elapsed = performance.now() - measure.start;
+    if (measure.valid && elapsed >= 100 && elapsed <= 1500) {
+      pageTurn.duration = elapsed;
+      pageTurn.width = measure.width;
+    }
+  }
+
   function scrollToPage(page, animate) {
     const size = viewportSize();
     const left = page * size.width;
     if (animate && state.settings.pageAnimation) {
+      startPageTurnMeasure(left);
       scroller().scrollTo({ left: left, behavior: 'smooth' });
     } else {
+      pageTurn.measuring = null;
       scroller().scrollTo({ left: left, behavior: 'auto' });
     }
     state.page = page;
@@ -772,7 +819,6 @@
   // animate. Instead, the outgoing chapter is moved into an overlay that
   // shows the page the reader was on, the incoming chapter is hidden while it
   // loads, and both then slide by one page like a normal turn.
-  const TURN_DURATION = 300;
   const TURN_TIMEOUT = 5000;
   const chapterTurn = {
     overlay: null,
@@ -841,7 +887,8 @@
     }
     const width = viewportSize().width;
     const shift = chapterTurn.direction * width;
-    const timing = { duration: TURN_DURATION, easing: 'ease-in-out' };
+    // Chromium's smooth scroll uses the same ease-in-out curve.
+    const timing = { duration: pageTurnDuration(), easing: 'ease-in-out' };
     const outgoing = overlay.animate(
       [
         { transform: 'translateX(0px)' },
@@ -1339,6 +1386,7 @@
           pages: state.pages,
         });
       }
+      finishPageTurnMeasure();
       reportProgress(false);
       return;
     }
