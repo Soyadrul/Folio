@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -222,8 +221,9 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
   final Map<int, Future<ChapterContent>> _chapterLoads = {};
 
   /// Times the steps between opening the reader and the first chapter on
-  /// screen. Logged once, under the `Folio` tag, so a slow open can be
-  /// diagnosed from `logcat` on a release build.
+  /// screen. Logged once with `debugPrint`, which reaches `logcat` (tag
+  /// `flutter`) in release builds too; `dart:developer`'s `log` does not, as
+  /// it only feeds the VM service, which release builds do not have.
   final Stopwatch _openClock = Stopwatch()..start();
   final List<String> _openSteps = [];
 
@@ -762,7 +762,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         if (_openClock.isRunning) {
           _markOpen('shown');
           _openClock.stop();
-          developer.log('Opened book: ${_openSteps.join(', ')}', name: 'Folio');
+          debugPrint('Folio: opened book: ${_openSteps.join(', ')}');
         }
         if (index != null) widget.callbacks.onChapterChanged?.call(index);
         break;
