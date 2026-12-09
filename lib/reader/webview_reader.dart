@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -220,6 +221,17 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
   /// chapter share one isolate run instead of preparing it twice.
   final Map<int, Future<ChapterContent>> _chapterLoads = {};
 
+  /// Times the steps between opening the reader and the first chapter on
+  /// screen. Logged once, under the `Folio` tag, so a slow open can be
+  /// diagnosed from `logcat` on a release build.
+  final Stopwatch _openClock = Stopwatch()..start();
+  final List<String> _openSteps = [];
+
+  void _markOpen(String step) {
+    if (!_openClock.isRunning) return;
+    _openSteps.add('$step ${_openClock.elapsedMilliseconds} ms');
+  }
+
   /// Serialises chapter transfers: JavaScript has a single chapter buffer, so
   /// two in-flight sends would interleave their chunks.
   final ChapterTransferQueue _transfers = ChapterTransferQueue();
@@ -239,7 +251,10 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     // Creating the platform WebView and loading the shell takes a while.
     // Prepare the first chapter meanwhile instead of only once the shell is
     // ready; `_loadChapter` then picks up the same future.
-    _background(_contentFor(widget.initialChapter));
+    _background(
+      _contentFor(widget.initialChapter)
+          .then((_) => _markOpen('chapter prepared')),
+    );
   }
 
   @override
@@ -321,6 +336,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         fonts = await readerFontFaceCss(family);
         if (!mounted) return;
       }
+      _markOpen('shell built');
       setState(() {
         _fonts.shellBuilt(family);
         _shellHtml =
@@ -349,6 +365,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
   }
 
   Future<void> _onLoadStop(InAppWebViewController controller) async {
+    _markOpen('shell loaded');
     _shellLoaded = true;
     _shellReady = true;
     // A settings change during shell construction may have selected another
@@ -557,6 +574,8 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         ),
       );
 
+      _markOpen('chapter sent');
+
       // Warm the next chapter without blocking the current one.
       final next = widget.document.nextReadingIndex(index);
       if (next != null) _background(_contentFor(next));
@@ -740,6 +759,11 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         break;
       case 'chapterReady':
         final index = _num(message['chapterIndex'])?.toInt();
+        if (_openClock.isRunning) {
+          _markOpen('shown');
+          _openClock.stop();
+          developer.log('Opened book: ${_openSteps.join(', ')}', name: 'Folio');
+        }
         if (index != null) widget.callbacks.onChapterChanged?.call(index);
         break;
     }
@@ -836,6 +860,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
       ),
       initialSettings: readerWebViewSettings(inspectable: kDebugMode),
       onWebViewCreated: (controller) {
+        _markOpen('WebView created');
         _controller = controller;
         controller.addJavaScriptHandler(
           handlerName: 'folio',
