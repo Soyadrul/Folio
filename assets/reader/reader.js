@@ -473,6 +473,7 @@
       }
     }
     if (isBook()) {
+      cancelPageTurn();
       scroller().scrollLeft = entry.scrollLeft;
       computeLayout();
       reportProgress(true);
@@ -576,7 +577,8 @@
       const width = content().scrollWidth;
       state.pages = Math.max(1, Math.ceil(width / Math.max(1, size.width)));
       updatePageEnd();
-      const left = scroller().scrollLeft;
+      const turn = pageTurnInFlight();
+      const left = turn ? turn.target : scroller().scrollLeft;
       state.page = clamp(Math.round(left / Math.max(1, size.width)), 0, state.pages - 1);
     } else {
       updatePageEnd();
@@ -636,10 +638,32 @@
     return clamp((Math.sqrt(width * ratio) / 60) * 1000, 150, 1000);
   }
 
-  function startPageTurnMeasure(left) {
+  // The page counter shows the target of an animated turn as soon as it
+  // starts. Scroll events during the animation still report the offset of
+  // the page being left, and deriving the page from them made the counter
+  // flicker back to the old page until the scroll passed half way. While a
+  // turn is in flight, its target is the current page.
+  function pageTurnInFlight() {
+    const turn = pageTurn.measuring;
+    if (!turn) return null;
+    // A scroll that never lands (the chapter shrank, the WebView resized)
+    // must not pin the page forever.
+    if (performance.now() - turn.start > 1500) {
+      pageTurn.measuring = null;
+      return null;
+    }
+    return turn;
+  }
+
+  function cancelPageTurn() {
+    pageTurn.measuring = null;
+  }
+
+  function startPageTurnMeasure(left, page) {
     const now = performance.now();
     const running = pageTurn.measuring;
     pageTurn.measuring = {
+      page: page,
       target: left,
       start: now,
       width: viewportSize().width,
@@ -665,10 +689,10 @@
     const size = viewportSize();
     const left = page * size.width;
     if (animate && state.settings.pageAnimation) {
-      startPageTurnMeasure(left);
+      startPageTurnMeasure(left, page);
       scroller().scrollTo({ left: left, behavior: 'smooth' });
     } else {
-      pageTurn.measuring = null;
+      cancelPageTurn();
       scroller().scrollTo({ left: left, behavior: 'auto' });
     }
     state.page = page;
@@ -689,6 +713,7 @@
     const pages = Math.max(1, Math.ceil(content().scrollWidth / width));
     state.pages = pages;
     updatePageEnd();
+    cancelPageTurn();
     const page = clamp(Math.round(scroller().scrollLeft / width), 0, pages - 1);
     state.page = page;
     scroller().scrollLeft = page * width;
@@ -810,6 +835,7 @@
     // it must not move it back to the previous chapter's anchor.
     state.position = null;
     state.resizeAnchor = null;
+    cancelPageTurn();
   }
 
   /* ── Chapter turns ───────────────────────────────────────────────── */
@@ -1179,6 +1205,7 @@
 
   function applySettings(settings) {
     finishChapterTurn();
+    cancelPageTurn();
     invalidateLayout();
     const previousMode = state.settings.mode;
     state.settings = Object.assign({}, state.settings, settings || {});
@@ -1372,9 +1399,13 @@
   function onScroll() {
     if (!content()) return;
     if (isBook()) {
+      finishPageTurnMeasure();
+      const turn = pageTurnInFlight();
       const size = viewportSize();
       const page = clamp(
-        Math.round(scroller().scrollLeft / Math.max(1, size.width)),
+        turn
+          ? turn.page
+          : Math.round(scroller().scrollLeft / Math.max(1, size.width)),
         0,
         Math.max(0, state.pages - 1)
       );
@@ -1386,7 +1417,6 @@
           pages: state.pages,
         });
       }
-      finishPageTurnMeasure();
       reportProgress(false);
       return;
     }
@@ -1525,6 +1555,7 @@
   let resizeTimer = 0;
   function onResize() {
     finishChapterTurn();
+    cancelPageTurn();
     invalidateLayout();
     // Books that size text with viewport units need a fresh measurement.
     sections().forEach(normalizeSectionScale);

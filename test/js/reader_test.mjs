@@ -1893,3 +1893,51 @@ test('a chapter turn copies the measured page-turn duration', async () => {
   const { duration } = reader.scroller.animations[0].timing;
   assert.ok(duration >= 195 && duration < 400, `duration ${duration}`);
 });
+
+test('the page counter does not flicker back during an animated turn', async () => {
+  const reader = bookReader();
+  reader.content.scrollWidth = 1200;
+  reader.folio.init(defaults({ mode: 'book', pageAnimation: true }));
+  reader.folio.setChapter({ index: 0, html: '<p>text</p>', hasNext: true });
+  await wait(20);
+  // A smooth scroll moves over several frames instead of jumping.
+  reader.scroller.scrollTo = () => {};
+
+  reader.posts.length = 0;
+  reader.folio.nextPage();
+  for (const left of [40, 150, 260, 400]) {
+    reader.scroller.scrollLeft = left;
+    reader.scroller.dispatch('scroll', {});
+  }
+  // A relayout in the middle of a turn (an image finished loading) must not
+  // read the half-way offset either.
+  reader.folio.relayout();
+  await wait(20);
+
+  const pages = reader.posts
+    .filter((post) => post.type === 'pages')
+    .map((post) => post.page);
+  assert.ok(pages.length > 0);
+  assert.ok(
+    pages.every((page) => page === 2),
+    `the counter showed ${pages.join(', ')}`
+  );
+});
+
+test('a turn that never lands stops pinning the page', async () => {
+  const reader = bookReader();
+  reader.content.scrollWidth = 1200;
+  reader.folio.init(defaults({ mode: 'book', pageAnimation: true }));
+  reader.folio.setChapter({ index: 0, html: '<p>text</p>', hasNext: true });
+  await wait(20);
+  reader.scroller.scrollTo = () => {};
+
+  reader.folio.nextPage();
+  // The turn is abandoned and the scroller stays on the first page.
+  await wait(1600);
+  reader.posts.length = 0;
+  reader.scroller.dispatch('scroll', {});
+
+  const pages = reader.posts.filter((post) => post.type === 'pages');
+  assert.equal(pages.at(-1).page, 1);
+});
