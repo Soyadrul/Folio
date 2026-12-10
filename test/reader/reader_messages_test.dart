@@ -68,4 +68,26 @@ void main() {
       'This link points outside the book.',
     );
   });
+
+  test('the open timing lists every shell step and the chapter size', () {
+    final details = openTimingDetails({
+      'type': 'chapterReady',
+      'chapterIndex': 3,
+      'timing': {'received': 2, 'parsed': 40, 'frame2': 900},
+      'htmlLength': 204800,
+      'pages': 87,
+    });
+
+    expect(
+      details,
+      'js: received 2 ms, parsed 40 ms, frame2 900 ms; chapter 200 KiB, 87 pages',
+    );
+  });
+
+  test('an old shell without timing still produces a log line', () {
+    expect(
+      openTimingDetails({'type': 'chapterReady', 'chapterIndex': 0}),
+      'js: no timing; chapter ? KiB, ? pages',
+    );
+  });
 }

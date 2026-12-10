@@ -1941,3 +1941,25 @@ test('a turn that never lands stops pinning the page', async () => {
   const pages = reader.posts.filter((post) => post.type === 'pages');
   assert.equal(pages.at(-1).page, 1);
 });
+
+test('chapterReady reports how long each install step took', async () => {
+  const reader = bookReader();
+  reader.content.scrollWidth = 1200;
+  reader.folio.init(defaults({ mode: 'book' }));
+
+  reader.folio.setChapter({ index: 2, html: '<p>text</p>', hasNext: true });
+
+  const ready = reader.posts.find((post) => post.type === 'chapterReady');
+  assert.deepEqual(Object.keys(ready.timing), [
+    'received',
+    'parsed',
+    'scaled',
+    'frame1',
+    'frame2',
+    'layout',
+    'restored',
+  ]);
+  assert.ok(Object.values(ready.timing).every(Number.isInteger));
+  assert.equal(ready.htmlLength, '<p>text</p>'.length);
+  assert.equal(ready.pages, 3);
+});

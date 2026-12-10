@@ -1056,6 +1056,7 @@
     chapterTransfer.payload = payload;
     chapterTransfer.html = '';
     chapterTransfer.element = null;
+    chapterTransfer.started = performance.now();
 
     if (target === 'replace') {
       state.chapterToken += 1;
@@ -1111,6 +1112,10 @@
     const payload = chapterTransfer.payload;
     const el = chapterTransfer.element;
     const html = chapterTransfer.html;
+    // Milliseconds since `startChapter` for each install step, reported with
+    // `chapterReady` so a slow open can be traced from the host's log.
+    const started = chapterTransfer.started || performance.now();
+    const timing = { received: performance.now() - started };
     chapterTransfer.id = 0;
     chapterTransfer.target = null;
     chapterTransfer.payload = null;
@@ -1118,10 +1123,12 @@
     chapterTransfer.element = null;
     if (!target || !el) return;
     el.innerHTML = html;
+    timing.parsed = performance.now() - started;
     invalidateLayout();
     // Measure before the first layout so pagination and progress restoration
     // use the normalised font size.
     normalizeSectionScale(el);
+    timing.scaled = performance.now() - started;
 
     if (target === 'replace') {
       // A newer replace can start and finish before these frames run. The
@@ -1129,12 +1136,16 @@
       // previous chapter's position into the new one.
       const token = state.chapterToken;
       requestAnimationFrame(function () {
+        timing.frame1 = performance.now() - started;
         requestAnimationFrame(function () {
           if (token !== state.chapterToken) return;
+          timing.frame2 = performance.now() - started;
           computeLayout();
+          timing.layout = performance.now() - started;
           if (payload.progress || payload.element) {
             goToProgress(payload.progress || 0, payload.element);
           }
+          timing.restored = performance.now() - started;
           // Always leave a final progress event after the restore, so the host
           // never persists the position from before the jump.
           reportProgress(true);
@@ -1146,7 +1157,15 @@
           ) {
             startAutoScroll();
           }
-          post('chapterReady', { chapterIndex: payload.index });
+          Object.keys(timing).forEach(function (key) {
+            timing[key] = Math.round(timing[key]);
+          });
+          post('chapterReady', {
+            chapterIndex: payload.index,
+            timing: timing,
+            htmlLength: html.length,
+            pages: state.pages,
+          });
         });
       });
       return;

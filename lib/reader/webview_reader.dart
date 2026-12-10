@@ -375,6 +375,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     await controller.evaluateJavascript(
       source: 'folio.init(${jsonEncode(_settingsJson())});',
     );
+    _markOpen('reader initialised');
     if (!mounted) return;
     widget.callbacks.onReady?.call();
     await _loadChapter(
@@ -620,6 +621,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
     await controller.evaluateJavascript(
       source: 'folio.startChapter(${jsonEncode(payload)});',
     );
+    _markOpen('chapter started');
     for (var start = 0; start < html.length; start += _maxScriptChunk) {
       final end = (start + _maxScriptChunk).clamp(0, html.length);
       await controller.evaluateJavascript(
@@ -628,6 +630,7 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
             '$transferId);',
       );
     }
+    _markOpen('html sent');
     await controller.evaluateJavascript(
       source: 'folio.endChapter($transferId);',
     );
@@ -762,7 +765,10 @@ class WebViewReaderState extends ConsumerState<WebViewReader>
         if (_openClock.isRunning) {
           _markOpen('shown');
           _openClock.stop();
-          debugPrint('Folio: opened book: ${_openSteps.join(', ')}');
+          debugPrint(
+            'Folio: opened book: ${_openSteps.join(', ')}; '
+            '${openTimingDetails(message)}',
+          );
         }
         if (index != null) widget.callbacks.onChapterChanged?.call(index);
         break;
@@ -931,4 +937,20 @@ void _background(Future<void> future) {
       debugPrint('Folio: background task failed: $error');
     }),
   );
+}
+
+/// Formats the shell's `chapterReady` timing for the "opened book" log line:
+/// milliseconds since `startChapter` for each install step, the chapter size
+/// and its page count.
+@visibleForTesting
+String openTimingDetails(Map<String, dynamic> message) {
+  final timing = message['timing'];
+  final steps = timing is Map
+      ? timing.entries
+            .map((entry) => '${entry.key} ${entry.value} ms')
+            .join(', ')
+      : 'no timing';
+  final length = message['htmlLength'];
+  final size = length is num ? '${(length / 1024).round()} KiB' : '? KiB';
+  return 'js: $steps; chapter $size, ${message['pages'] ?? '?'} pages';
 }
